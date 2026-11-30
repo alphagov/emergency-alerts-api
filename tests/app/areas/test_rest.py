@@ -199,12 +199,12 @@ def test_get_local_authorities_areas_by_names_returns_expected_area_ids(admin_re
 @pytest.mark.parametrize(
     "area_names, expected_error",
     [
-        (["Test Area", "Test Area"], "Local authority 'Test Area' currently appears in the list more than once"),
+        (["Test Area", "Test Area"], "duplicate_Test Area"),
         (
             [f"Test Area {number}" for number in range(26)],
-            "Maximum of 25 local authorities allowed as a list in one emergency alert",
+            "exceeds_limit",
         ),
-        ([], "Enter at least 1 local authority"),
+        ([], "missing_data"),
         (["Fake area"], "Local authority 'Fake area' not found"),
     ],
 )
@@ -255,12 +255,12 @@ def test_get_flood_warning_areas_by_geographic_ids_returns_expected_areas(admin_
 @pytest.mark.parametrize(
     "ta_codes, expected_error",
     [
-        (["test123", "test123"], "Flood Warning TA code 'test123' appears in the list more than once"),
+        (["test123", "test123"], "duplicate_test123"),
         (
             [f"test{number}" for number in range(26)],
-            "Maximum of 25 TA codes in an emergency alert",
+            "exceeds_limit",
         ),
-        ([], "Enter at least 1 Flood Warning TA code"),
+        ([], "missing_data"),
         (["test12345"], "Flood Warning TA Code 'test12345' not found"),
     ],
 )
