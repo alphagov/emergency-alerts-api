@@ -1,8 +1,8 @@
 """
 
-Revision ID: 0433_adjust_area_tables
-Revises: 0432_add_email_changed_at
-Create Date: 2026-11-23 14:22:30
+Revision ID: 0434_adjust_area_tables
+Revises: 0433_add_api_key_expiry_warning
+Create Date: 2026-11-30 13:22:30
 
 """
 
@@ -10,8 +10,8 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql
 
-revision = "0433_adjust_area_tables"
-down_revision = "0432_add_email_changed_at"
+revision = "0434_adjust_area_tables"
+down_revision = "0433_add_api_key_expiry_warning"
 
 
 def upgrade():
