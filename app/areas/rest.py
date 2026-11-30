@@ -209,12 +209,14 @@ def add_areas(service_id, message_id, message_type):
     Adds predefined areas to either broadcast_message or template, determined by
     specified `message_type` and returns the message with area added
     """
-    if message_type == "broadcast":
-        message = dao_get_broadcast_message_by_id_and_service_id(message_id, service_id)
-    elif message_type == "templates":
-        message = dao_get_template_by_id_and_service_id(message_id, service_id)
-    else:
-        return jsonify({"message": "Unsupported message type"}), 400
+    try:
+        message = _get_message(
+            service_id,
+            message_id,
+            message_type,
+        )
+    except ValueError as exc:
+        return jsonify({"message": str(exc)}), 400
 
     data = request.get_json() or {}
     area_ids = data.get("area_ids") or []
@@ -266,25 +268,11 @@ def add_areas(service_id, message_id, message_type):
         "simple_polygons": wkt_geometry_to_alert_polygons(combined_wkt),
     }
 
-    dao_save_object(message)
-
-    if message_type == "broadcast":
-        dao_create_broadcast_message_version(
-            message,
-            service_id,
-            message.updated_by_id,
-        )
-        return jsonify(message.serialize()), 200
-    else:
-        current_data = dict(template_schema.dump(message).items())
-        current_data["areas"] = message.areas
-
-        update_dict = template_schema.load(current_data)
-        if update_dict.archived:
-            update_dict.folder = None
-
-        dao_update_template(update_dict)
-        return jsonify(template_schema.dump(update_dict)), 200
+    return _save_message(
+        message,
+        service_id,
+        message_type,
+    )
 
 
 @areas_blueprint.route("/check-coordinates-valid", methods=["POST"])
@@ -413,12 +401,14 @@ def add_custom_area(service_id, message_id, message_type):
     """
     Adds custom area, using the area_id, radius and library_type data from request
     """
-    if message_type == "broadcast":
-        message = dao_get_broadcast_message_by_id_and_service_id(message_id, service_id)
-    elif message_type == "templates":
-        message = dao_get_template_by_id_and_service_id(message_id, service_id)
-    else:
-        return jsonify({"message": "Unsupported message type"}), 400
+    try:
+        message = _get_message(
+            service_id,
+            message_id,
+            message_type,
+        )
+    except ValueError as exc:
+        return jsonify({"message": str(exc)}), 400
 
     data = request.get_json() or {}
     area_id = data.get("area_id")
@@ -442,15 +432,10 @@ def add_custom_area(service_id, message_id, message_type):
     existing_ids = message_areas.get("ids", [])
     existing_names = message_areas.get("names", [])
 
-    if message_areas:
-        # simple_polygons (saved in message area already) use latitude/longitude order,
-        # while WKT uses longitude/latitude order
-        polygons = reorder_polygons_to_long_lat(message_areas["simple_polygons"])
-        existing_area_wkt = Polygons(polygons=polygons).as_wkt
-        combined_wkt = AreasDAO.create_area([circle, existing_area_wkt])
-        alert_polygons = wkt_geometry_to_alert_polygons(combined_wkt)
-    else:
-        alert_polygons = wkt_geometry_to_alert_polygons(circle)
+    alert_polygons = _build_message_polygons(
+        message_areas,
+        circle,
+    )
 
     area_id = f"{library_type}_{centroid.x}_{centroid.y}_{radius}_{area_id}"
     name = f"{radius:g}km around the {library_type} {area_id}"
@@ -465,25 +450,11 @@ def add_custom_area(service_id, message_id, message_type):
         "simple_polygons": alert_polygons,
     }
 
-    dao_save_object(message)
-
-    if message_type == "broadcast":
-        dao_create_broadcast_message_version(
-            message,
-            service_id,
-            message.updated_by_id,
-        )
-        return jsonify(message.serialize()), 200
-    else:
-        current_data = dict(template_schema.dump(message).items())
-        current_data["areas"] = message.areas
-
-        update_dict = template_schema.load(current_data)
-        if update_dict.archived:
-            update_dict.folder = None
-
-        dao_update_template(update_dict)
-        return jsonify(template_schema.dump(update_dict)), 200
+    return _save_message(
+        message,
+        service_id,
+        message_type,
+    )
 
 
 @areas_blueprint.route("/<service_id>/<message_id>/<message_type>/add-coordinates-area", methods=["POST"])
@@ -492,12 +463,14 @@ def add_coordinates_area(service_id, message_id, message_type):
     Adds coordinate area, created using the `first_coordinate, `second_coordinate`,
     `coordinate_type` and `radius` data from request
     """
-    if message_type == "broadcast":
-        message = dao_get_broadcast_message_by_id_and_service_id(message_id, service_id)
-    elif message_type == "templates":
-        message = dao_get_template_by_id_and_service_id(message_id, service_id)
-    else:
-        return jsonify({"message": "Unsupported message type"}), 400
+    try:
+        message = _get_message(
+            service_id,
+            message_id,
+            message_type,
+        )
+    except ValueError as exc:
+        return jsonify({"message": str(exc)}), 400
 
     data = request.get_json() or {}
     try:
@@ -528,15 +501,11 @@ def add_coordinates_area(service_id, message_id, message_type):
         name = f"{name}, in {parent_area}"
 
     message_areas = message.areas or {}
-    if message_areas:
-        # Polygons need to be reversed because they are stored as lat, long
-        polygons = reorder_polygons_to_long_lat(message_areas.get("simple_polygons"))
-        message_areas_wkt = Polygons(polygons=polygons).as_wkt
-        combined_wkt = AreasDAO.create_area([circle, message_areas_wkt])
-        alert_polygons = wkt_geometry_to_alert_polygons(combined_wkt)
-    else:
-        # Create alert area from circle wkt
-        alert_polygons = wkt_geometry_to_alert_polygons(circle)
+
+    alert_polygons = _build_message_polygons(
+        message_areas,
+        circle,
+    )
 
     message.areas = {
         "ids": [area_id] + message_areas.get("ids", []),
@@ -545,42 +514,24 @@ def add_coordinates_area(service_id, message_id, message_type):
         "simple_polygons": alert_polygons,
     }
 
-    dao_save_object(message)
-
-    if message_type == "broadcast":
-        dao_create_broadcast_message_version(
-            message,
-            service_id,
-            message.updated_by_id,
-        )
-        return jsonify(message.serialize()), 200
-    else:
-        current_data = dict(template_schema.dump(message).items())
-        current_data["areas"] = message.areas
-
-        update_dict = template_schema.load(current_data)
-        if update_dict.archived:
-            update_dict.folder = None
-
-        dao_update_template(update_dict)
-        return jsonify(template_schema.dump(update_dict)), 200
+    return _save_message(
+        message,
+        service_id,
+        message_type,
+    )
 
 
 @areas_blueprint.route("/<service_id>/<message_id>/<message_type>/remove-area", methods=["POST"])
 def remove_area(service_id, message_id, message_type):
     """Removes the area with specified area ID, `area_id_to_remove`, by recreating the message without the area"""
-    if message_type == "broadcast":
-        message = dao_get_broadcast_message_by_id_and_service_id(
-            message_id,
+    try:
+        message = _get_message(
             service_id,
-        )
-    elif message_type == "templates":
-        message = dao_get_template_by_id_and_service_id(
             message_id,
-            service_id,
+            message_type,
         )
-    else:
-        return jsonify({"message": "Unsupported message type"}), 400
+    except ValueError as exc:
+        return jsonify({"message": str(exc)}), 400
 
     data = request.get_json() or {}
     area_id_to_remove = data.get("area_id")
@@ -670,6 +621,32 @@ def remove_area(service_id, message_id, message_type):
         "simple_polygons": area_polygons,
     }
 
+    return _save_message(
+        message,
+        service_id,
+        message_type,
+    )
+
+
+def _get_message(service_id, message_id, message_type):
+    if message_type == "broadcast":
+        return dao_get_broadcast_message_by_id_and_service_id(
+            message_id,
+            service_id,
+        )
+
+    if message_type == "templates":
+        return dao_get_template_by_id_and_service_id(
+            message_id,
+            service_id,
+        )
+
+    raise ValueError("Unsupported message type")
+
+
+def _save_message(message, service_id, message_type):
+    dao_save_object(message)
+
     if message_type == "broadcast":
         dao_create_broadcast_message_version(
             message,
@@ -677,13 +654,25 @@ def remove_area(service_id, message_id, message_type):
             message.updated_by_id,
         )
         return jsonify(message.serialize()), 200
-    else:
-        current_data = dict(template_schema.dump(message).items())
-        current_data["areas"] = message.areas
 
-        update_dict = template_schema.load(current_data)
-        if update_dict.archived:
-            update_dict.folder = None
+    current_data = dict(template_schema.dump(message).items())
+    current_data["areas"] = message.areas
 
-        dao_update_template(update_dict)
-        return jsonify(template_schema.dump(update_dict)), 200
+    update_dict = template_schema.load(current_data)
+    if update_dict.archived:
+        update_dict.folder = None
+
+    dao_update_template(update_dict)
+
+    return jsonify(template_schema.dump(update_dict)), 200
+
+
+def _build_message_polygons(message_areas, new_area_wkt):
+    if not message_areas:
+        return wkt_geometry_to_alert_polygons(new_area_wkt)
+
+    polygons = reorder_polygons_to_long_lat(message_areas["simple_polygons"])
+    existing_area_wkt = Polygons(polygons=polygons).as_wkt
+    combined_wkt = AreasDAO.create_area([new_area_wkt, existing_area_wkt])
+
+    return wkt_geometry_to_alert_polygons(combined_wkt)
