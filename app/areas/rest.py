@@ -215,8 +215,8 @@ def add_areas(service_id, message_id, message_type):
             message_id,
             message_type,
         )
-    except ValueError as exc:
-        return jsonify({"message": str(exc)}), 400
+    except ValueError:
+        return jsonify({"message": "Unsupported message type"}), 400
 
     data = request.get_json() or {}
     area_ids = data.get("area_ids") or []
@@ -258,8 +258,9 @@ def add_areas(service_id, message_id, message_type):
 
     combined_wkt = AreasDAO.create_area(area_wkts)
     # Adds area IDs and names only if they haven't been added to alert already
-    new_area_ids = [area_id for area_id in area_ids if area_id not in set(existing_ids)]
-    new_area_names = [name for area_id, name in zip(area_ids, names) if area_id not in set(existing_ids)]
+    existing_id_set = set(existing_ids)
+    new_area_ids = [area_id for area_id in area_ids if area_id not in existing_id_set]
+    new_area_names = [name for area_id, name in zip(area_ids, names) if area_id not in existing_id_set]
 
     message.areas = {
         "ids": new_area_ids + existing_ids,
@@ -407,8 +408,8 @@ def add_custom_area(service_id, message_id, message_type):
             message_id,
             message_type,
         )
-    except ValueError as exc:
-        return jsonify({"message": str(exc)}), 400
+    except ValueError:
+        return jsonify({"message": "Unsupported message type"}), 400
 
     data = request.get_json() or {}
     area_id = data.get("area_id")
@@ -469,8 +470,8 @@ def add_coordinates_area(service_id, message_id, message_type):
             message_id,
             message_type,
         )
-    except ValueError as exc:
-        return jsonify({"message": str(exc)}), 400
+    except ValueError:
+        return jsonify({"message": "Unsupported message type"}), 400
 
     data = request.get_json() or {}
     try:
@@ -530,8 +531,8 @@ def remove_area(service_id, message_id, message_type):
             message_id,
             message_type,
         )
-    except ValueError as exc:
-        return jsonify({"message": str(exc)}), 400
+    except ValueError:
+        return jsonify({"message": "Unsupported message type"}), 400
 
     data = request.get_json() or {}
     area_id_to_remove = data.get("area_id")
