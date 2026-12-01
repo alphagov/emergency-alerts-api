@@ -392,9 +392,8 @@ def create_custom_area():
     centroid = to_shape(area.geometry).centroid
     centroid_wkt = centroid.wkt
     circle = AreasDAO.create_circle_area(centroid_wkt, radius)
-    area_ref = f"{library_type}_{centroid.x}_{centroid.y}_{radius}_{area_id}"
 
-    return jsonify({"circle": circle, "id": area_ref})
+    return jsonify({"circle": circle, "id": area.id})
 
 
 @areas_blueprint.route("/<service_id>/<message_id>/<message_type>/add-custom-area", methods=["POST"])
@@ -438,8 +437,7 @@ def add_custom_area(service_id, message_id, message_type):
         circle,
     )
 
-    area_id = f"{library_type}_{centroid.x}_{centroid.y}_{radius}_{area_id}"
-    name = f"{radius:g}km around the {library_type} {area_id}"
+    name = f"{radius:g}km around the {library_type} {area.geographic_id}"
     parent_area = AreasDAO.get_parent_area_name(centroid.wkt)
     if parent_area:
         name = f"{name}, in {parent_area}"
