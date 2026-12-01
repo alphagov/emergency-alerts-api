@@ -27,7 +27,7 @@ def _mno_log_upload_handler_arn():
     return f"{account_number}:function:mno-portal-{environment}-log-upload-handler"
 
 
-@dramatiq.actor(actor_name=TaskNames.REQUEST_LOG_INGEST, queue_name=QueueNames.HIGH_PRIORITY)
+@dramatiq.actor(actor_name=TaskNames.REQUEST_LOG_INGEST, queue_name=QueueNames.BROADCASTS)
 def send_mno_log_upload_request_email_task(broadcast_event_id, provider_message_id):
     broadcast_event = BroadcastEvent.query.get(broadcast_event_id)
     if not broadcast_event:
