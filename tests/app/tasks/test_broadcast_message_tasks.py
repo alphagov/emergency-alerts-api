@@ -787,7 +787,7 @@ def test_send_broadcast_provider_message_triggers_log_ingest_task_after_ack(
 
     set_service_broadcast_providers(sample_broadcast_service, ["ee"])
     with set_config(notify_api, "ENABLED_CBCS", {"ee"}):
-        send_broadcast_provider_message(event.id, "ee")
+        send_broadcast_provider_message(broadcast_event_id=str(event.id), provider="ee")
 
     mock_log_ingest.assert_called_once()
     call_kwargs = mock_log_ingest.call_args[1]
@@ -809,7 +809,7 @@ def test_send_broadcast_provider_message_does_not_trigger_log_ingest_task_on_loc
 
     set_service_broadcast_providers(sample_broadcast_service, ["ee"])
     with set_config(notify_api, "ENABLED_CBCS", {"ee"}):
-        send_broadcast_provider_message(event.id, "ee")
+        send_broadcast_provider_message(broadcast_event_id=str(event.id), provider="ee")
 
     mock_log_ingest.assert_not_called()
 
