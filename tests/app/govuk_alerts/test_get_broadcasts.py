@@ -205,3 +205,48 @@ def test_get_broadcasts_skips_and_logs_broadcasts_with_invalid_areas(
     assert [alert["id"] for alert in response.get_json()["alerts"]] == [str(valid_broadcast.id)]
     mock_log_exception.assert_called_once()
     assert mock_log_exception.call_args.kwargs["extra"]["broadcast_message_id"] == invalid_broadcast.id
+
+
+@pytest.mark.parametrize(
+    "invalid_content",
+    [
+        "☺️",
+        "—",  # Em dash
+    ],
+)
+@pytest.mark.parametrize("path", ["/govuk-alerts", "/govuk-alerts/all"])
+def test_get_broadcasts_skips_and_logs_broadcasts_with_invalid_content_characters(
+    admin_request, client, sample_broadcast_service, mocker, invalid_content, path
+):
+    admin_request.post(
+        "service.set_as_broadcast_service",
+        service_id=sample_broadcast_service.id,
+        _data={
+            "broadcast_channel": "severe",
+            "service_mode": "live",
+            "provider_restriction": ["ee", "o2", "three", "vodafone"],
+        },
+    )
+    valid_broadcast = create_broadcast_message(
+        service=sample_broadcast_service,
+        areas=VALID_AREAS,
+        content="valid",
+        starts_at=datetime(2021, 6, 15, 12, 0, 0),
+        status="completed",
+    )
+    invalid_broadcast = create_broadcast_message(
+        service=sample_broadcast_service,
+        areas=VALID_AREAS,
+        content=invalid_content,
+        starts_at=datetime(2021, 6, 22, 12, 0, 0),
+        status="completed",
+    )
+    mock_log_exception = mocker.patch.object(current_app.logger, "exception")
+
+    header = create_internal_authorization_header(current_app.config["GOVUK_ALERTS_CLIENT_ID"])
+    response = client.get(path, headers=[header])
+
+    assert response.status_code == 200
+    assert [alert["id"] for alert in response.get_json()["alerts"]] == [str(valid_broadcast.id)]
+    mock_log_exception.assert_called_once()
+    assert mock_log_exception.call_args.kwargs["extra"]["broadcast_message_id"] == invalid_broadcast.id
