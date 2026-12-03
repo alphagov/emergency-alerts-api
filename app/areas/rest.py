@@ -443,7 +443,7 @@ def add_custom_area(service_id, message_id, message_type):
         name = f"{name}, in {parent_area}"
 
     message.areas = {
-        "ids": [area_id] + existing_ids,
+        "ids": [str(area.id)] + existing_ids,
         "names": [name] + existing_names,
         "aggregate_names": [name] + existing_names,
         "simple_polygons": alert_polygons,
