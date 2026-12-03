@@ -58,23 +58,25 @@ def test_get_areas_by_ids_returns_expected_predefined_areas(admin_request, notif
     assert [areas_by_id[area["id"]] for area in expected_areas] == expected_areas
 
 
-def test_get_areas_by_ids_returns_expected_postcode_areas(admin_request):
-    postcode_area_id = "postcodes_-2.09627_57.15_30.0_AB10 1AL"
-    radius = 30
+def test_get_areas_by_ids_returns_expected_postcode_areas(notify_db_session, admin_request):
     postcode = "AB10 1AL"
+    postcode_area = create_area_with_type_and_version(notify_db_session, geographic_id=postcode, name=postcode)
     resp = admin_request.post(
         "areas.get_areas_by_ids",
-        _data={"area_ids": [postcode_area_id]},
+        _data={"area_ids": [str(postcode_area.id)]},
     )
 
-    assert resp["data"] == [
-        {
-            "id": postcode_area_id,
-            "name": f"{radius:g}km around the postcode {postcode}",
-            "geographic_id": postcode,
-            "geography_type_name": "postcodes",
-        }
-    ]
+    assert {
+        "id": resp["data"][0]["id"],
+        "name": resp["data"][0]["name"],
+        "geographic_id": resp["data"][0]["geographic_id"],
+        "geography_type_name": resp["data"][0]["geography_type_name"],
+    } == {
+        "id": str(postcode_area.id),
+        "name": postcode,
+        "geographic_id": postcode,
+        "geography_type_name": "test_route",
+    }
 
 
 @pytest.mark.parametrize(
@@ -82,15 +84,19 @@ def test_get_areas_by_ids_returns_expected_postcode_areas(admin_request):
     [
         (
             "coordinates_54.0_-2.0_30.0_latitude_longitude",
-            "30km around 54 latitude, -2 longitude",
+            "30km around 54 latitude, -2 longitude, in Royston Vasey",
         ),
         (
             "coordinates_400000.0_300000.0_30.0_easting_northing",
-            "30km around the easting of 400000 and the northing of 300000",
+            "30km around the easting of 400000 and the northing of 300000, in Royston Vasey",
         ),
     ],
 )
-def test_get_areas_by_ids_returns_expected_coordinate_areas(admin_request, coordinate_area_id, expected_name):
+def test_get_areas_by_ids_returns_expected_coordinate_areas(admin_request, mocker, coordinate_area_id, expected_name):
+    mocker.patch(
+        "app.dao.areas_dao.AreasDAO.get_parent_area_name",
+        return_value="Royston Vasey",
+    )
     resp = admin_request.post(
         "areas.get_areas_by_ids",
         _data={"area_ids": [coordinate_area_id]},
