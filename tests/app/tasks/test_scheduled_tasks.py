@@ -5,6 +5,9 @@ from unittest.mock import Mock, call
 
 import pytest
 from emergency_alerts_utils.clients.slack.slack_client import SlackError
+from emergency_alerts_utils.clients.zendesk.zendesk_client import (
+    EASSupportTicket,
+)
 from freezegun import freeze_time
 
 from app import db
@@ -20,6 +23,7 @@ from app.tasks.scheduled_tasks import (
     queue_after_alert_activities,
     remove_yesterdays_planned_tests_on_govuk_alerts,
     trigger_link_tests,
+    validate_alert_content,
     validate_functional_test_account_emails,
 )
 from tests.app.db import (
@@ -352,3 +356,60 @@ def test_check_api_key_expiry_does_not_record_warning_if_slack_fails(notify_api,
         check_api_key_expiry()
 
     assert api_key.expiry_warning_sent_at is None
+
+
+def test_validate_alert_content_creates_zendesk_for_invalid_alert(
+    mocker,
+    sample_service,
+):
+    create_broadcast_message(
+        service=sample_service,
+        content="valid",
+    )
+    message = create_broadcast_message(
+        service=sample_service,
+        content="invalid 😊",
+    )
+    mock_get = mocker.patch(
+        "app.zendesk_client.get_open_invalid_alert_content_ticket_id_for_broadcast_id", return_value=None
+    )
+    mock_send = mocker.patch("app.zendesk_client.send_ticket_to_zendesk")
+
+    validate_alert_content()
+
+    mock_get.assert_called_once_with(str(message.id))
+    mock_send.assert_called_once()
+
+    zendesk_ticket = mock_send.call_args[0][0]
+    assert (
+        zendesk_ticket.__dict__
+        == EASSupportTicket(
+            subject=f"Invalid Alert Content in Database: {str(message.id)}",
+            message="Alert contains invalid characters - has it been inserted by a third-party?\n\ninvalid 😊",
+            ticket_type=EASSupportTicket.TYPE_INCIDENT,
+            p1=True,
+        ).__dict__
+    )
+
+
+def test_validate_alert_content_skips_zendesk_already_created(
+    mocker,
+    sample_service,
+):
+    create_broadcast_message(
+        service=sample_service,
+        content="valid",
+    )
+    message = create_broadcast_message(
+        service=sample_service,
+        content="invalid 😊",
+    )
+    mock_get = mocker.patch(
+        "app.zendesk_client.get_open_invalid_alert_content_ticket_id_for_broadcast_id", return_value=123
+    )
+    mock_send = mocker.patch("app.zendesk_client.send_ticket_to_zendesk")
+
+    validate_alert_content()
+
+    mock_get.assert_called_once_with(str(message.id))
+    mock_send.assert_not_called()
