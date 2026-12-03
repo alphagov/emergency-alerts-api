@@ -570,7 +570,7 @@ def test_create_postcode_area_returns_expected_area_wkt(admin_request, notify_db
         notify_db_session,
         geography_type_id=postcode_type.id,
     )
-    create_area(
+    area = create_area(
         notify_db_session,
         geography_version_id=postcode_version.id,
         geographic_id=postcode,
@@ -581,7 +581,7 @@ def test_create_postcode_area_returns_expected_area_wkt(admin_request, notify_db
         _data={"area_id": postcode, "radius": 5, "library_type": "postcodes"},
     )
     assert resp["circle"].startswith("POLYGON")
-    assert resp["id"] == "postcodes_-0.12500000000000003_51.50499999999999_5_AB10 1AL"
+    assert resp["id"] == str(area.id)
 
 
 @pytest.mark.parametrize(
@@ -626,7 +626,7 @@ def test_add_postcodes_area_returns_expected_updated_message(
         notify_db_session,
         geography_type_id=postcode_type.id,
     )
-    create_area(
+    area = create_area(
         notify_db_session,
         geography_version_id=postcode_version.id,
         geographic_id=postcode,
@@ -649,7 +649,7 @@ def test_add_postcodes_area_returns_expected_updated_message(
         message_type=message_type,
     )
 
-    assert message.areas["ids"] == ["postcodes_-0.12500000000000003_51.50499999999999_5_AB10 1AL"]
+    assert message.areas["ids"] == [str(area.id)]
 
     if message_type == "broadcast":
         assert resp == message.serialize()
