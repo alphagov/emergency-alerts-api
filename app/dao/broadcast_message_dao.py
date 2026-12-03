@@ -417,6 +417,12 @@ def dao_delete_records_for_broadcast(message_id, dry_run=False):
     return counter
 
 
+def dao_get_all_non_excluded_broadcast_messages():
+    return BroadcastMessage.query.filter(
+        BroadcastMessage.exclude == False,  # noqa
+    ).all()
+
+
 def get_earlier_events_for_broadcast_event(broadcast_event_id) -> list[BroadcastEvent]:
     """
     This is used to build up the references list.

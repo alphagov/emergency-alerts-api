@@ -8,6 +8,7 @@ from app.dao.broadcast_message_dao import (
     dao_delete_records_for_broadcast,
     dao_get_all_broadcast_messages,
     dao_get_all_finished_broadcast_messages_with_outstanding_actions,
+    dao_get_all_non_excluded_broadcast_messages,
     dao_get_all_pre_broadcast_messages,
     dao_get_broadcast_message_by_id_and_service_id_with_user,
     dao_get_broadcast_messages_for_service_with_user,
@@ -77,6 +78,23 @@ def test_get_earlier_events_for_broadcast_event(sample_service):
     # only fetches earlier events, and they're in time order
     earlier_events = get_earlier_events_for_broadcast_event(events[2].id)
     assert earlier_events == [events[0], events[1]]
+
+
+def test_get_all_non_excluded_broadcast_messages(sample_template):
+    message = create_broadcast_message(
+        content="one",
+        template=sample_template,
+    )
+    create_broadcast_message(
+        content="two",
+        template=sample_template,
+        exclude=True,
+    )
+
+    messages = dao_get_all_non_excluded_broadcast_messages()
+
+    assert len(messages) == 1
+    assert messages[0].id == message.id
 
 
 def test_create_broadcast_provider_message_creates_in_correct_state(sample_broadcast_service):
