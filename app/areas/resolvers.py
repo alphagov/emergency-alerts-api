@@ -23,47 +23,6 @@ class AreaResolver(ABC):
         pass
 
 
-class PostcodeAreaResolver(AreaResolver):
-    @classmethod
-    def can_resolve(cls, area_id):
-        return area_id.startswith("postcodes_")
-
-    @classmethod
-    def resolve_all(cls, area_ids):
-        areas = []
-
-        for area_id in area_ids:
-            try:
-                _, x_coordinate, y_coordinate, radius, postcode = area_id.split("_", 4)
-
-                radius = float(radius)
-                x_coordinate = float(x_coordinate)
-                y_coordinate = float(y_coordinate)
-
-            except (TypeError, ValueError):
-                raise AreaResolutionError(f"Invalid postcode area ID: '{area_id}'.")
-
-            centroid = shapely.Point(x_coordinate, y_coordinate).wkt
-
-            name = f"{radius:g}km around the postcode {postcode}"
-
-            parent_area = AreasDAO.get_parent_area_name(centroid)
-
-            if parent_area:
-                name = f"{name}, in {parent_area}"
-
-            areas.append(
-                {
-                    "id": area_id,
-                    "name": name,
-                    "geographic_id": postcode,
-                    "geography_type_name": "postcodes",
-                }
-            )
-
-        return areas
-
-
 class CoordinateAreaResolver(AreaResolver):
     @classmethod
     def can_resolve(cls, area_id):
@@ -199,7 +158,6 @@ class GeographyAreaResolver(AreaResolver):
 
 class AreaResolverRegistry:
     RESOLVERS = (
-        PostcodeAreaResolver,
         CoordinateAreaResolver,
         LegacyAreaResolver,
         GeographyAreaResolver,
