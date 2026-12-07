@@ -226,6 +226,7 @@ def add_areas(service_id, message_id, message_type):
         return jsonify({"message": "area_ids is required"}), 400
 
     areas = AreasDAO.get_areas_by_ids(set(area_ids), version_id)
+
     if len(areas) != len(set(area_ids)):
         return (
             jsonify(
@@ -240,7 +241,12 @@ def add_areas(service_id, message_id, message_type):
     existing_ids = message_areas.get("ids", [])
     existing_names = message_areas.get("names", [])
     area_wkts = []
-    names = []
+
+    #
+    # Build an ID -> name lookup so we don't depend on the ordering
+    # returned by get_areas_by_ids().
+    #
+    area_name_lookup = {}
 
     # The areas to be added to the message are sourced and converted to WKT strings,
     # combined into one WKT string and then this is converted into the simple_polygons
@@ -248,7 +254,7 @@ def add_areas(service_id, message_id, message_type):
 
     for area in areas:
         area_wkts.append(to_shape(area["area"].geometry).wkt)
-        names.append(area["area"].name)
+        area_name_lookup[str(area["area"].id)] = area["area"].name
 
     if message_areas:
         # simple_polygons (saved in message area already) use latitude/longitude order,
@@ -257,10 +263,11 @@ def add_areas(service_id, message_id, message_type):
         area_wkts.append(Polygons(polygons=polygons).as_wkt)
 
     combined_wkt = AreasDAO.create_area(area_wkts)
+
     # Adds area IDs and names only if they haven't been added to alert already
     existing_id_set = set(existing_ids)
     new_area_ids = [area_id for area_id in area_ids if area_id not in existing_id_set]
-    new_area_names = [name for area_id, name in zip(area_ids, names) if area_id not in existing_id_set]
+    new_area_names = [area_name_lookup[str(area_id)] for area_id in new_area_ids]
 
     message.areas = {
         "ids": new_area_ids + existing_ids,
