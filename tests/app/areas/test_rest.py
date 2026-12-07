@@ -251,8 +251,8 @@ def test_get_flood_warning_areas_by_geographic_ids_returns_expected_areas(admin_
         geography_version_id=version.id,
     )
     resp = admin_request.post(
-        "areas.get_flood_warning_areas_by_geographic_ids",
-        _data={"ta_codes": [str(test_area1.geographic_id)]},
+        "areas.get_areas_by_geographic_ids_and_type",
+        _data={"geographic_ids": [str(test_area1.geographic_id)], "library_type": "flood_warning_areas"},
     )
 
     assert resp["data"] == [str(test_area1.id)]
@@ -267,7 +267,7 @@ def test_get_flood_warning_areas_by_geographic_ids_returns_expected_areas(admin_
             "exceeds_limit",
         ),
         ([], "missing_data"),
-        (["test12345"], "Flood Warning TA Code 'test12345' not found"),
+        (["test12345"], "'test12345' not found"),
     ],
 )
 def test_get_flood_warning_areas_by_geographic_ids_returns_error_response_for_invalid_ids(
@@ -286,8 +286,8 @@ def test_get_flood_warning_areas_by_geographic_ids_returns_error_response_for_in
         geography_version_id=version.id,
     )
     resp = admin_request.post(
-        "areas.get_flood_warning_areas_by_geographic_ids",
-        _data={"ta_codes": ta_codes},
+        "areas.get_areas_by_geographic_ids_and_type",
+        _data={"geographic_ids": ta_codes, "library_type": "flood_warning_areas"},
         _expected_status=400,
     )
 

@@ -90,7 +90,7 @@ def get_local_authorities_areas_by_names():
     data = request.get_json() or {}
     area_names = data.get("area_names")
 
-    if error_response := validate_bulk_area_input(area_names, "local_authorities"):
+    if error_response := validate_bulk_area_input(area_names):
         return jsonify({"message": error_response}), 400
 
     areas = AreasDAO.get_areas_by_names(area_names, "local_authorities")
@@ -107,29 +107,28 @@ def get_local_authorities_areas_by_names():
     return jsonify({"data": ids})
 
 
-@areas_blueprint.route("/get-flood-warning-areas-by-geographic-ids", methods=["POST"])
-def get_flood_warning_areas_by_geographic_ids():
-    """Returns a list of flood warning areas that have the TA codes (or geographic IDs as
-    they are within DB) provided for the provided type, or error response with custom
-    error messages set for the type"""
+@areas_blueprint.route("/get-areas-by-geographic-ids-and-type", methods=["POST"])
+def get_areas_by_geographic_ids_and_type():
+    """Returns a list of areas that have the geographic IDs as for the provided type"""
     data = request.get_json() or {}
-    geographic_ids = data.get("ta_codes") or []
+    geographic_ids = data.get("geographic_ids") or []
+    library_type = data.get("library_type")
 
-    if error_response := validate_bulk_area_input(geographic_ids, "flood_warning_areas"):
+    if error_response := validate_bulk_area_input(geographic_ids):
         return jsonify({"message": error_response}), 400
 
     areas = AreasDAO.get_areas_by_geographic_ids(
         geographic_ids,
-        "flood_warning_areas",
+        library_type,
     )
 
-    found_by_geographic_id = {area.geographic_id: area.id for area in areas}
+    found_by_geographic_id = {area_data["area"].geographic_id: area_data["area"].id for area_data in areas}
 
     # Return 400 for a geographic ID that could not be found. This error is
-    # rendered as-is by the Admin application.
+    # rendered by the Admin application.
     for geographic_id in geographic_ids:
         if geographic_id not in found_by_geographic_id:
-            message = f"Flood Warning TA Code '{geographic_id}' not found"
+            message = f"'{geographic_id}' not found"
             return jsonify({"message": message}), 400
 
     area_ids = [found_by_geographic_id[geographic_id] for geographic_id in geographic_ids]
