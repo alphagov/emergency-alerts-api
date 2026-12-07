@@ -392,6 +392,29 @@ def test_validate_alert_content_creates_zendesk_for_invalid_alert(
     )
 
 
+def test_validate_alert_content_skips_zendesk_in_non_prod_environment(
+    notify_api,
+    mocker,
+    sample_service,
+):
+    create_broadcast_message(
+        service=sample_service,
+        content="valid",
+    )
+    create_broadcast_message(
+        service=sample_service,
+        content="invalid 😊",
+    )
+    mock_get = mocker.patch("app.zendesk_client.get_open_invalid_alert_content_ticket_id_for_broadcast_id")
+    mock_send = mocker.patch("app.zendesk_client.send_ticket_to_zendesk")
+
+    with set_config(notify_api, "HOST", "local"):  # Set to a not unit test env
+        validate_alert_content()
+
+    mock_send.assert_not_called()
+    mock_get.assert_not_called()
+
+
 def test_validate_alert_content_skips_zendesk_already_created(
     mocker,
     sample_service,

@@ -342,6 +342,10 @@ def validate_alert_content():
             current_app.logger.warning("Message %s had invalid chars: %s", broadcast_message.id, invalid_chars)
             invalid_messages.add(broadcast_message)
 
+    if len(invalid_messages) > 0 and not current_app.should_send_zendesk_alerts:
+        current_app.logger.info("Skipping Zendesk as this is not production.")
+        return
+
     for invalid_message in invalid_messages:
         ticket_id = zendesk_client.get_open_invalid_alert_content_ticket_id_for_broadcast_id(str(invalid_message.id))
         if ticket_id is not None:
