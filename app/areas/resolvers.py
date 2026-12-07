@@ -121,10 +121,10 @@ class LegacyAreaResolver(AreaResolver):
 
         return [
             {
-                **area.serialize(),
-                "geography_type_name": None,
+                **area_data["area"].serialize(),
+                "geography_type_name": area_data["geography_type_name"],
             }
-            for area in areas
+            for area_data in areas
         ]
 
 

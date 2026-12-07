@@ -389,9 +389,15 @@ class AreasDAO:
                 GeographyPolygons.geography_version_id == geography_type[0],
             )
 
-        return area_query.filter(
-            GeographyPolygons.geographic_id.in_(geographic_ids),
-        ).all()
+        return [
+            {
+                "area": area,
+                "geography_type_name": type_route,
+            }
+            for area in area_query.filter(
+                GeographyPolygons.geographic_id.in_(geographic_ids),
+            ).all()
+        ]
 
     @staticmethod
     def check_coordinates_valid(first_coordinate, second_coordinate, coordinate_type):

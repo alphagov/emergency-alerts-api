@@ -357,8 +357,19 @@ def test_get_areas_by_geographic_ids_returns_expected_data(notify_db_session):
         geography_version_id=area1.geography_version_id,
         name="Second area",
     )
+
     result = AreasDAO.get_areas_by_geographic_ids([area1.geographic_id, area2.geographic_id])
-    assert result == [area1, area2]
+
+    assert result == [
+        {
+            "area": area1,
+            "geography_type_name": None,
+        },
+        {
+            "area": area2,
+            "geography_type_name": None,
+        },
+    ]
 
 
 def test_get_areas_by_geographic_ids_returns_None_if_no_matching_areas(notify_db_session):
