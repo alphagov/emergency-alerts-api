@@ -437,7 +437,10 @@ def add_custom_area(service_id, message_id, message_type):
         circle,
     )
 
-    name = f"{radius:g}km around the {library_type} {area.geographic_id}"
+    _, geography_type = AreasDAO.get_geography_type(library_type)
+    name_singular = geography_type.name_singular
+
+    name = f"{radius:g}km around the {name_singular} {area.geographic_id}"
     parent_area = AreasDAO.get_parent_area_name(centroid.wkt)
     if parent_area:
         name = f"{name}, in {parent_area}"
@@ -548,15 +551,12 @@ def remove_area(service_id, message_id, message_type):
     remaining_ids = [area_id for area_id in existing_ids if area_id != area_id_to_remove]
     names = [name for id, name in zip(existing_ids, existing_names) if id != area_id_to_remove]
 
-    postcode_ids = []
     coordinate_ids = []
     predefined_area_ids = []
 
     # Sorts the area IDs that remain, into their respective lists so we can recreate area for alert
     for area_id in remaining_ids:
-        if area_id.startswith("postcodes"):
-            postcode_ids.append(area_id)
-        elif area_id.startswith("coordinates"):
+        if area_id.startswith("coordinates"):
             coordinate_ids.append(area_id)
         else:
             predefined_area_ids.append(area_id)
@@ -574,21 +574,6 @@ def remove_area(service_id, message_id, message_type):
         )
 
     area_wkts = [to_shape(area["area"].geometry).wkt for area in predefined_areas]
-
-    # Creating WKTs for postcode areas that remain part of alert area
-    for postcode_id in postcode_ids:
-        _, _, _, radius, postcode = postcode_id.split("_", 4)
-        radius = float(radius)
-
-        postcode_area = AreasDAO.get_area_by_geographic_id_and_type_route(
-            postcode,
-            "postcodes",
-        )
-        if not postcode_area:
-            return jsonify({"message": "Postcode area not found"}), 404
-
-        centroid = to_shape(postcode_area.geometry).centroid
-        area_wkts.append(AreasDAO.create_circle_area(centroid.wkt, radius))
 
     # Creating WKTs for coordinate areas that remain part of alert area
     for coordinate_id in coordinate_ids:
