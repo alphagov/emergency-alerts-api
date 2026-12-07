@@ -79,6 +79,11 @@ def test_get_areas_by_ids_returns_expected_postcode_areas(notify_db_session, adm
     }
 
 
+def test_get_areas_by_ids_returns_error_on_bad_legacy_area(notify_db_session, admin_request):
+    resp = admin_request.post("areas.get_areas_by_ids", _data={"area_ids": ["badid"]}, _expected_status=400)
+    assert resp["message"] == "Invalid legacy area ID: 'badid'"
+
+
 @pytest.mark.parametrize(
     "coordinate_area_id, expected_name",
     [

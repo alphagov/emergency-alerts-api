@@ -1,5 +1,6 @@
 from abc import ABC, abstractmethod
 from collections import defaultdict
+from uuid import UUID
 
 import shapely
 
@@ -88,57 +89,18 @@ class CoordinateAreaResolver(AreaResolver):
         return areas
 
 
-class LegacyAreaResolver(AreaResolver):
-
-    LEGACY_PREFIXES = (
-        "Flood_Warning_Target_Areas-",
-        "REPPIR_DEPZ_sites-",
-        "test-",
-        "ctry19-",
-        "wd21-",
-        "wd23-",
-        "wd25-",
-        "lad21-",
-        "lad23-",
-        "lad25-",
-        "ctyua23-",
-        "ctyua25-",
-        "pfa24-",
-    )
-
-    @classmethod
-    def can_resolve(cls, area_id):
-        return area_id.startswith(cls.LEGACY_PREFIXES)
-
-    @classmethod
-    def resolve_all(cls, area_ids):
-        geographic_ids = [area_id.split("-", 1)[1] for area_id in area_ids]
-
-        areas = AreasDAO.get_areas_by_geographic_ids(geographic_ids)
-
-        if len(areas) != len(geographic_ids):
-            raise AreaResolutionError("No area could be found for one or more geographic IDs.")
-
-        return [
-            {
-                **area_data["area"].serialize(),
-                "geography_type_name": area_data["geography_type_name"],
-            }
-            for area_data in areas
-        ]
-
-
 class GeographyAreaResolver(AreaResolver):
     """
-    Default resolver.
-
-    Anything not matching postcode, coordinate
-    or legacy formats is treated as a geography UUID.
+    Anything with a UUID is treated as an area in the geography_polygons table.
     """
 
     @classmethod
     def can_resolve(cls, area_id):
-        return True
+        try:
+            UUID(area_id)
+            return True
+        except ValueError:
+            return False
 
     @classmethod
     def resolve_all(cls, area_ids):
@@ -156,11 +118,48 @@ class GeographyAreaResolver(AreaResolver):
         ]
 
 
+class LegacyAreaResolver(AreaResolver):
+    """
+    Default resolver.
+    Anything not matching uuids or coordinate formats is treated as a legacy ID.
+    """
+
+    @classmethod
+    def can_resolve(cls, area_id):
+        return True
+
+    @classmethod
+    def resolve_all(cls, area_ids):
+
+        geographic_ids = []
+
+        for area_id in area_ids:
+            try:
+                _, geographic_id = area_id.split("-", 1)
+            except ValueError:
+                raise AreaResolutionError(f"Invalid legacy area ID: '{area_id}'")
+
+            geographic_ids.append(geographic_id)
+
+        areas = AreasDAO.get_areas_by_geographic_ids(geographic_ids)
+
+        if len(areas) != len(geographic_ids):
+            raise AreaResolutionError("No area could be found for one or more geographic IDs.")
+
+        return [
+            {
+                **area_data["area"].serialize(),
+                "geography_type_name": area_data["geography_type_name"],
+            }
+            for area_data in areas
+        ]
+
+
 class AreaResolverRegistry:
     RESOLVERS = (
         CoordinateAreaResolver,
-        LegacyAreaResolver,
         GeographyAreaResolver,
+        LegacyAreaResolver,
     )
 
     @classmethod
@@ -168,8 +167,6 @@ class AreaResolverRegistry:
         for resolver in cls.RESOLVERS:
             if resolver.can_resolve(area_id):
                 return resolver
-
-        raise AreaResolutionError(f"Unsupported area ID: '{area_id}'.")
 
     @classmethod
     def resolve_all(cls, area_ids):
