@@ -407,7 +407,7 @@ def add_areas():
         },
         "postcodes": {
             "display_name": "Postcode areas",
-            "name_singular": "postcode area",
+            "name_singular": "postcode",
             "sub_geography_types": [],
         },
         "reppir_sites": {
