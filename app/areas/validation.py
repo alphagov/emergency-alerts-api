@@ -1,4 +1,4 @@
-def validate_bulk_area_input(area_names, type_name):
+def validate_bulk_area_input(area_names):
     """
     Returns error message, or None, depending on whether list of area names provided is valid or not.
     """

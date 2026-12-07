@@ -130,14 +130,14 @@ def test_get_parent_area_name_returns_None_if_no_overlapping_area(notify_db_sess
 
 def test_validate_bulk_area_input_returns_correct_error_message_for_input():
     # missing data
-    assert validate_bulk_area_input([], "local_authorities") == "missing_data"
+    assert validate_bulk_area_input([]) == "missing_data"
 
     # duplicates
-    assert validate_bulk_area_input(["Area 1", "Area 1"], "local_authorities") == "duplicate_Area 1"
+    assert validate_bulk_area_input(["Area 1", "Area 1"]) == "duplicate_Area 1"
 
     # exceeds limit
     too_many = [f"Area {i}" for i in range(26)]
-    assert validate_bulk_area_input(too_many, "local_authorities") == "exceeds_limit"
+    assert validate_bulk_area_input(too_many) == "exceeds_limit"
 
     # valid list returns None
-    assert validate_bulk_area_input(["Area 1", "Area 2"], "local_authorities") is None
+    assert validate_bulk_area_input(["Area 1", "Area 2"]) is None
