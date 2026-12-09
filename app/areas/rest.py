@@ -55,8 +55,8 @@ def get_area_by_id(area_id):
     )
 
 
-@areas_blueprint.route("/get-areas", methods=["POST"])
-def get_areas_by_ids():
+@areas_blueprint.route("/<service_id>/<message_id>/get-areas", methods=["POST"])
+def get_areas_by_ids(service_id, message_id):
     data = request.get_json() or {}
     area_ids = data.get("area_ids") or []
 
@@ -64,7 +64,16 @@ def get_areas_by_ids():
     unique_ids = list(dict.fromkeys(area_ids))
 
     try:
-        areas = AreaResolverRegistry.resolve_all(unique_ids)
+        message = _get_message(
+            service_id,
+            message_id,
+            "broadcast",
+        )
+    except ValueError:
+        return jsonify({"message": "Unsupported message type"}), 400
+
+    try:
+        areas = AreaResolverRegistry.resolve_all(unique_ids, message.areas)
         return jsonify({"data": areas})
 
     except AreaResolutionError as exc:
@@ -481,44 +490,71 @@ def add_coordinates_area(service_id, message_id, message_type):
         return jsonify({"message": "Unsupported message type"}), 400
 
     data = request.get_json() or {}
-    try:
-        first_coordinate = float(data.get("first_coordinate"))
-        second_coordinate = float(data.get("second_coordinate"))
-        radius = float(data.get("radius"))
-    except (TypeError, ValueError):
-        return jsonify({"message": "Coordinates and radius must be valid values"}), 400
 
+    radius = data.get("radius")
     coordinate_type = data.get("coordinate_type")
+    first_coordinate = data.get("first_coordinate")
+    second_coordinate = data.get("second_coordinate")
+
+    if radius is None or first_coordinate is None or second_coordinate is None or not coordinate_type:
+        return (
+            jsonify({"message": ("Enter radius, coordinate_type, " "first_coordinate and second_coordinate")}),
+            400,
+        )
 
     try:
-        longitude, latitude = convert_to_long_lat_coordinates(first_coordinate, second_coordinate, coordinate_type)
+        radius = float(radius)
+        first_coordinate = float(first_coordinate)
+        second_coordinate = float(second_coordinate)
+
+        longitude, latitude = convert_to_long_lat_coordinates(
+            first_coordinate,
+            second_coordinate,
+            coordinate_type,
+        )
+    except (TypeError, ValueError):
+        return jsonify({"message": "Invalid coordinate values or coordinate type"}), 400
     except Exception:
         return jsonify({"message": "Invalid coordinate values or coordinate type"}), 400
 
-    centroid = shapely.Point(longitude, latitude).wkt
-    circle = AreasDAO.create_circle_area(centroid, radius)
+    centroid = shapely.Point(longitude, latitude)
+    circle = AreasDAO.create_circle_area(
+        centroid.wkt,
+        radius,
+    )
 
-    area_id = f"coordinates_{first_coordinate}_{second_coordinate}_{radius}_{coordinate_type}"
     if coordinate_type == "latitude_longitude":
-        name = f"{radius:g}km around {first_coordinate:g} latitude, {second_coordinate:g} longitude"
+        name = f"{radius:g}km around " f"{first_coordinate:g} latitude, " f"{second_coordinate:g} longitude"
     elif coordinate_type == "easting_northing":
-        name = f"{radius:g}km around the easting of {first_coordinate:g} and the northing of {second_coordinate:g}"
+        name = (
+            f"{radius:g}km around the easting of " f"{first_coordinate:g} and the northing of " f"{second_coordinate:g}"
+        )
+    else:
+        return jsonify({"message": "Invalid coordinate type"}), 400
 
-    parent_area = AreasDAO.get_parent_area_name(centroid)
+    parent_area = AreasDAO.get_parent_area_name(
+        centroid.wkt,
+    )
+
     if parent_area:
         name = f"{name}, in {parent_area}"
 
     message_areas = message.areas or {}
+
+    existing_ids = message_areas.get("ids", [])
+    existing_names = message_areas.get("names", [])
 
     alert_polygons = _build_message_polygons(
         message_areas,
         circle,
     )
 
+    new_id = f"coordinates_{str(uuid.uuid4())}"
+
     message.areas = {
-        "ids": [area_id] + message_areas.get("ids", []),
-        "names": [name] + message_areas.get("names", []),
-        "aggregate_names": [name] + message_areas.get("names", []),
+        "ids": [new_id] + existing_ids,
+        "names": [name] + existing_names,
+        "aggregate_names": [name] + existing_names,
         "simple_polygons": alert_polygons,
     }
 
