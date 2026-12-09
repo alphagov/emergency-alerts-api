@@ -2,9 +2,6 @@ from abc import ABC, abstractmethod
 from collections import defaultdict
 from uuid import UUID
 
-import shapely
-
-from app.areas.area_utils import convert_to_long_lat_coordinates
 from app.dao.areas_dao import AreasDAO
 
 
@@ -20,7 +17,7 @@ class AreaResolver(ABC):
 
     @classmethod
     @abstractmethod
-    def resolve_all(cls, area_ids: list[str]) -> list[dict]:
+    def resolve_all(cls, area_ids: list[str], message_areas: dict | None = None) -> list[dict]:
         pass
 
 
@@ -30,57 +27,25 @@ class CoordinateAreaResolver(AreaResolver):
         return area_id.startswith("coordinates_")
 
     @classmethod
-    def resolve_all(cls, area_ids):
+    def resolve_all(cls, area_ids, message_areas):
+        message_areas = message_areas or {}
+        area_lookup = dict(
+            zip(
+                message_areas.get("ids", []),
+                message_areas.get("names", []),
+            )
+        )
+
         areas = []
 
         for area_id in area_ids:
-            try:
-                (
-                    _,
-                    first_coordinate,
-                    second_coordinate,
-                    radius,
-                    coordinate_type,
-                ) = area_id.split("_", 4)
-
-                radius = float(radius)
-                first_coordinate = float(first_coordinate)
-                second_coordinate = float(second_coordinate)
-
-            except (TypeError, ValueError):
-                raise AreaResolutionError(f"Invalid coordinate area ID: '{area_id}'")
-
-            try:
-                longitude, latitude = convert_to_long_lat_coordinates(
-                    first_coordinate,
-                    second_coordinate,
-                    coordinate_type,
-                )
-            except Exception:
-                raise AreaResolutionError("Invalid coordinate values or coordinate type")
-
-            if coordinate_type == "latitude_longitude":
-                name = f"{radius:g}km around " f"{first_coordinate:g} latitude, " f"{second_coordinate:g} longitude"
-            elif coordinate_type == "easting_northing":
-                name = (
-                    f"{radius:g}km around the easting of "
-                    f"{first_coordinate:g} and the northing of "
-                    f"{second_coordinate:g}"
-                )
-            else:
-                raise AreaResolutionError("Invalid coordinate values or coordinate type")
-
-            centroid = shapely.Point(longitude, latitude).wkt
-
-            parent_area = AreasDAO.get_parent_area_name(centroid)
-
-            if parent_area:
-                name = f"{name}, in {parent_area}"
-
+            area_name = area_lookup.get(area_id)
+            if not area_name:
+                raise AreaResolutionError(f"Coordinate area not found: '{area_id}'")
             areas.append(
                 {
                     "id": area_id,
-                    "name": name,
+                    "name": area_name,
                     "geographic_id": None,
                     "geography_type_name": "coordinates",
                 }
@@ -103,7 +68,7 @@ class GeographyAreaResolver(AreaResolver):
             return False
 
     @classmethod
-    def resolve_all(cls, area_ids):
+    def resolve_all(cls, area_ids, message_areas=None):
         areas = AreasDAO.get_areas_by_ids(set(area_ids))
 
         if len(areas) != len(set(area_ids)):
@@ -129,7 +94,7 @@ class LegacyAreaResolver(AreaResolver):
         return True
 
     @classmethod
-    def resolve_all(cls, area_ids):
+    def resolve_all(cls, area_ids, message_areas=None):
 
         geographic_ids = []
 
@@ -169,7 +134,7 @@ class AreaResolverRegistry:
                 return resolver
 
     @classmethod
-    def resolve_all(cls, area_ids):
+    def resolve_all(cls, area_ids, message_areas):
         groups = defaultdict(list)
 
         for area_id in area_ids:
@@ -179,6 +144,6 @@ class AreaResolverRegistry:
         resolved = []
 
         for resolver, ids in groups.items():
-            resolved.extend(resolver.resolve_all(ids))
+            resolved.extend(resolver.resolve_all(ids, message_areas))
 
         return resolved
