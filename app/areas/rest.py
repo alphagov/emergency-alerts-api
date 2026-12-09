@@ -55,8 +55,8 @@ def get_area_by_id(area_id):
     )
 
 
-@areas_blueprint.route("/<service_id>/<message_id>/get-areas", methods=["POST"])
-def get_areas_by_ids(service_id, message_id):
+@areas_blueprint.route("/<service_id>/<message_id>/<message_type>/get-areas", methods=["POST"])
+def get_areas_by_ids(service_id, message_id, message_type):
     data = request.get_json() or {}
     area_ids = data.get("area_ids") or []
 
@@ -67,7 +67,7 @@ def get_areas_by_ids(service_id, message_id):
         message = _get_message(
             service_id,
             message_id,
-            "broadcast",
+            message_type,
         )
     except ValueError:
         return jsonify({"message": "Unsupported message type"}), 400
