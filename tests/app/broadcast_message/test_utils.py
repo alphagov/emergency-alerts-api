@@ -369,28 +369,6 @@ def test_update_broadcast_message_status_creates_broadcast_event_with_sanitised_
     assert alert_event.transmitted_content == {"body": expected_content}
 
 
-def test_update_broadcast_message_status_creates_zendesk_ticket(mocker, notify_api, sample_broadcast_service):
-    broadcast_message = create_broadcast_message(
-        service=sample_broadcast_service,
-        content="tailor made emergency broadcast content",
-        status=BroadcastStatusType.PENDING_APPROVAL,
-        areas={"names": ["England", "Scotland"], "simple_polygons": ["polygons"]},
-    )
-    approver = create_user(email="approver@gov.uk")
-    sample_broadcast_service.users.append(approver)
-
-    mocker.patch("app.tasks.broadcast_message_tasks.send_broadcast_event.send")
-    mock_send_ticket_to_zendesk = mocker.patch(
-        "app.broadcast_message.utils.zendesk_client.send_ticket_to_zendesk",
-        autospec=True,
-    )
-
-    with set_config(notify_api, "HOST", "production"):
-        update_broadcast_message_status(broadcast_message, BroadcastStatusType.BROADCASTING, approver)
-
-    mock_send_ticket_to_zendesk.assert_called_once()
-
-
 def test_create_p1_zendesk_alert(sample_broadcast_service, mocker, notify_api):
     broadcast_message = create_broadcast_message(
         service=sample_broadcast_service,
@@ -404,14 +382,14 @@ def test_create_p1_zendesk_alert(sample_broadcast_service, mocker, notify_api):
         autospec=True,
     )
 
-    with set_config(notify_api, "HOST", "production"):
+    with set_config(notify_api, "ENVIRONMENT", "production"):
         _create_p1_zendesk_alert(broadcast_message)
 
     ticket = mock_send_ticket_to_zendesk.call_args_list[0].args[0]
-    assert ticket.subject == "Live broadcast sent"
+    assert ticket.subject == "Live alert sent"
     assert ticket.ticket_type == "incident"
     assert str(broadcast_message.id) in ticket.message
-    assert "Sent on channel severe to ['England', 'Scotland']" in ticket.message
+    assert "Sent to England, Scotland" in ticket.message
     assert 'Content starts "tailor made emergency' in ticket.message
 
 

@@ -2,12 +2,17 @@ import time
 from datetime import datetime, timedelta, timezone
 
 from emergency_alerts_utils.clients.slack.slack_client import SlackMessage
+from emergency_alerts_utils.clients.zendesk.zendesk_client import (
+    ZENDESK_INVALID_ALERT_CONTENT_TITLE_PREFIX,
+    EASSupportTicket,
+)
+from emergency_alerts_utils.sanitise_text import SanitiseSMS
 from emergency_alerts_utils.tasks import QueueNames, TaskNames
 from flask import current_app
 from periodiq import cron
 from sqlalchemy.exc import SQLAlchemyError
 
-from app import db, dramatiq, slack_client
+from app import db, dramatiq, slack_client, zendesk_client
 from app.broadcast_message.utils import purge_broadcast_messages
 from app.dao.api_key_dao import (
     dao_get_api_keys_needing_expiry_warning,
@@ -15,6 +20,7 @@ from app.dao.api_key_dao import (
 )
 from app.dao.broadcast_message_dao import (
     dao_get_all_finished_broadcast_messages_with_outstanding_actions,
+    dao_get_all_non_excluded_broadcast_messages,
 )
 from app.dao.invited_org_user_dao import (
     delete_org_invitations_created_more_than_two_days_ago,
@@ -317,6 +323,45 @@ def check_api_key_expiry():
             f"Sent expiry warning for API key {api_key.id} in service {api_key.service_id}",
             extra={"python_module": __name__, "task": TaskNames.CHECK_API_KEY_EXPIRY},
         )
+
+
+@dramatiq.actor(
+    actor_name=TaskNames.VALIDATE_ALERT_CONTENT,
+    queue_name=QueueNames.PERIODIC,
+    periodic=cron("10 */1 * * *"),  # 10 mins past every hour
+)
+def validate_alert_content():
+    """Validate any saved alerts for invalid characters."""
+    broadcast_messages = dao_get_all_non_excluded_broadcast_messages()
+
+    invalid_messages = set()
+    for broadcast_message in broadcast_messages:
+        invalid_chars = set(c for c in broadcast_message.content if c not in SanitiseSMS.ALLOWED_CHARACTERS)
+
+        if len(invalid_chars) > 0:
+            current_app.logger.warning("Message %s had invalid chars: %s", broadcast_message.id, invalid_chars)
+            invalid_messages.add(broadcast_message)
+
+    if len(invalid_messages) > 0 and not current_app.should_send_zendesk_alerts:
+        current_app.logger.info("Skipping Zendesk as this is not production.")
+        return
+
+    for invalid_message in invalid_messages:
+        ticket_id = zendesk_client.get_open_invalid_alert_content_ticket_id_for_broadcast_id(str(invalid_message.id))
+        if ticket_id is not None:
+            current_app.logger.info("Message %s already reported under ticket ID %s", invalid_message.id, ticket_id)
+            continue
+
+        current_app.logger.info("There is no reported ticket for this broadcast ID. Creating.")
+        ticket = EASSupportTicket(
+            subject=ZENDESK_INVALID_ALERT_CONTENT_TITLE_PREFIX + " " + str(invalid_message.id),
+            message="Alert contains invalid characters - has it been inserted by a third-party?\n\n"
+            + invalid_message.content,
+            ticket_type=EASSupportTicket.TYPE_INCIDENT,
+            p1=True,
+        )
+        ticket_id = zendesk_client.send_ticket_to_zendesk(ticket)
+        current_app.logger.info("Posted ticket: %s", ticket_id)
 
 
 def _api_key_expiry_slack_message(webhook_url, api_key, today):

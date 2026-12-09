@@ -32,6 +32,7 @@ from app.errors import InvalidRequest
 from app.models import (
     BroadcastEvent,
     BroadcastEventMessageType,
+    BroadcastMessage,
     BroadcastStatusType,
 )
 from app.tasks.broadcast_message_tasks import send_broadcast_event
@@ -68,7 +69,6 @@ def update_broadcast_message_status(
     broadcast_message.status = new_status
 
     dao_save_object(broadcast_message)
-    _create_p1_zendesk_alert(broadcast_message)
 
     if new_status in {BroadcastStatusType.BROADCASTING, BroadcastStatusType.CANCELLED}:
         _create_broadcast_event(broadcast_message)
@@ -95,8 +95,10 @@ def _validate_broadcast_update(broadcast_message, new_status, updating_user):
             )
 
 
-def _create_p1_zendesk_alert(broadcast_message):
+# TODO: Unused - do we want alerting at this level in addition to infrastructure?
+def _create_p1_zendesk_alert(broadcast_message: BroadcastMessage):
     if not current_app.is_prod:
+        current_app.logger.info("Skip sending Zendesk as this is not production")
         return
 
     if broadcast_message.status != BroadcastStatusType.BROADCASTING:
@@ -105,18 +107,18 @@ def _create_p1_zendesk_alert(broadcast_message):
     if broadcast_message.stubbed:
         return
 
+    area_names = ", ".join(broadcast_message.areas.get("names", []))
+
     message = inspect.cleandoc(f"""
-        Broadcast Sent
+        Alert Sent: {str(broadcast_message.id)}
 
-        https://www.notifications.service.gov.uk/services/{broadcast_message.service_id}/current-alerts/{broadcast_message.id}
-
-        Sent on channel {broadcast_message.service.broadcast_channel} to {broadcast_message.areas["names"]}.
+        Sent to {area_names}.
 
         Content starts "{broadcast_message.content[:100]}".
     """)
 
     ticket = EASSupportTicket(
-        subject="Live broadcast sent",
+        subject="Live alert sent",
         message=message,
         ticket_type=EASSupportTicket.TYPE_INCIDENT,
         technical_ticket=True,

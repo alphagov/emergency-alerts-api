@@ -1,3 +1,4 @@
+from emergency_alerts_utils.sanitise_text import SanitiseSMS
 from flask import Blueprint, current_app, jsonify
 
 from app.dao.broadcast_message_dao import (
@@ -40,6 +41,7 @@ def _serialise_broadcasts(broadcasts, *, include_updated_at):
     for broadcast in broadcasts:
         try:
             validate(broadcast.areas, live_broadcast_areas)
+            _validate_invalid_characters(broadcast.id, broadcast.content)
             alert = {
                 "id": broadcast.id,
                 "reference": broadcast.reference,
@@ -63,6 +65,12 @@ def _serialise_broadcasts(broadcasts, *, include_updated_at):
             continue
         alerts.append(alert)
     return alerts
+
+
+def _validate_invalid_characters(alert_id: str, content: str):
+    invalid_chars = set(c for c in content if c not in SanitiseSMS.ALLOWED_CHARACTERS)
+    if len(invalid_chars) > 0:
+        raise ValueError(f"Alert {alert_id} has invalid characters, not publishing: {invalid_chars}")
 
 
 @govuk_alerts_blueprint.route("/acknowledge", methods=["POST"])
