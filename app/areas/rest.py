@@ -1,3 +1,4 @@
+import copy
 import uuid
 
 import shapely
@@ -209,6 +210,34 @@ def get_geography_type_examples(type_route):
         examples = f"{', '.join(shown)} and {remaining} more..."
 
     return jsonify({"data": examples})
+
+
+@areas_blueprint.route("/<service_id>/<message_id>/<template_id>/add-areas-from-template", methods=["POST"])
+def add_areas_from_template(service_id, message_id, template_id):
+    """
+    Adds areas to a broadcast_message from a template
+    """
+    try:
+        message = _get_message(
+            service_id,
+            message_id,
+            "broadcast",
+        )
+        template = _get_message(
+            service_id,
+            template_id,
+            "templates",
+        )
+    except ValueError:
+        return jsonify({"message": "Message or template not found"}), 400
+
+    message.areas = copy.deepcopy(template.areas)
+
+    return _save_message(
+        message,
+        service_id,
+        "broadcast",
+    )
 
 
 @areas_blueprint.route("/<service_id>/<message_id>/<message_type>/add-areas", methods=["POST"])
