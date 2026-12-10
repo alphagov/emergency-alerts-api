@@ -34,11 +34,23 @@ def test_get_area_by_id_returns_error_response_if_nonexistent_area(admin_request
     assert resp["message"] == "Area not found"
 
 
-def test_get_areas_by_ids_returns_expected_predefined_areas(admin_request, notify_db_session):
+def test_get_areas_by_ids_returns_expected_predefined_areas(admin_request, notify_db_session, sample_broadcast_service):
+    bm = create_broadcast_message(service=sample_broadcast_service, content="test")
     test_area1 = create_area_with_type_and_version(notify_db_session)
     # Second test area can be part of same geography version as first
     test_area2 = create_area(notify_db_session, test_area1.geography_version_id, name="Test area 2")
-    resp = admin_request.post("areas.get_areas_by_ids", _data={"area_ids": [str(test_area1.id), str(test_area2.id)]})
+    resp = admin_request.post(
+        "areas.get_areas_by_ids",
+        service_id=sample_broadcast_service.id,
+        message_id=bm.id,
+        message_type="broadcast",
+        _data={
+            "area_ids": [
+                str(test_area1.id),
+                str(test_area2.id),
+            ]
+        },
+    )
     expected_areas = [
         {
             **test_area1.serialize(),
@@ -58,11 +70,15 @@ def test_get_areas_by_ids_returns_expected_predefined_areas(admin_request, notif
     assert [areas_by_id[area["id"]] for area in expected_areas] == expected_areas
 
 
-def test_get_areas_by_ids_returns_expected_postcode_areas(notify_db_session, admin_request):
+def test_get_areas_by_ids_returns_expected_postcode_areas(notify_db_session, admin_request, sample_broadcast_service):
+    bm = create_broadcast_message(service=sample_broadcast_service, content="test")
     postcode = "AB10 1AL"
     postcode_area = create_area_with_type_and_version(notify_db_session, geographic_id=postcode, name=postcode)
     resp = admin_request.post(
         "areas.get_areas_by_ids",
+        service_id=sample_broadcast_service.id,
+        message_id=bm.id,
+        message_type="broadcast",
         _data={"area_ids": [str(postcode_area.id)]},
     )
 
@@ -79,37 +95,81 @@ def test_get_areas_by_ids_returns_expected_postcode_areas(notify_db_session, adm
     }
 
 
-def test_get_areas_by_ids_returns_error_on_bad_legacy_area(notify_db_session, admin_request):
-    resp = admin_request.post("areas.get_areas_by_ids", _data={"area_ids": ["badid"]}, _expected_status=400)
+def test_get_areas_by_ids_returns_error_on_bad_legacy_area(notify_db_session, admin_request, sample_broadcast_service):
+    bm = create_broadcast_message(service=sample_broadcast_service, content="test")
+    resp = admin_request.post(
+        "areas.get_areas_by_ids",
+        service_id=sample_broadcast_service.id,
+        message_id=bm.id,
+        message_type="broadcast",
+        _data={"area_ids": ["badid"]},
+        _expected_status=400,
+    )
     assert resp["message"] == "Invalid legacy area ID: 'badid'"
 
 
 @pytest.mark.parametrize(
-    "coordinate_area_id, expected_name",
+    "first_coordinate, second_coordinate, radius, coordinate_type, expected_name",
     [
         (
-            "coordinates_54.0_-2.0_30.0_latitude_longitude",
+            "54.0",
+            "-2.0",
+            "30.0",
+            "latitude_longitude",
             "30km around 54 latitude, -2 longitude, in Royston Vasey",
         ),
         (
-            "coordinates_400000.0_300000.0_30.0_easting_northing",
+            "400000.0",
+            "300000.0",
+            "30.0",
+            "easting_northing",
             "30km around the easting of 400000 and the northing of 300000, in Royston Vasey",
         ),
     ],
 )
-def test_get_areas_by_ids_returns_expected_coordinate_areas(admin_request, mocker, coordinate_area_id, expected_name):
+def test_get_areas_by_ids_returns_expected_coordinate_areas(
+    admin_request,
+    mocker,
+    first_coordinate,
+    second_coordinate,
+    radius,
+    coordinate_type,
+    expected_name,
+    sample_broadcast_service,
+):
+    bm = create_broadcast_message(service=sample_broadcast_service, content="test", reference="test")
     mocker.patch(
         "app.dao.areas_dao.AreasDAO.get_parent_area_name",
         return_value="Royston Vasey",
     )
+    mocker.patch(
+        "app.areas.rest.uuid.uuid4",
+        return_value="922f8be9-1afe-4b3c-ade9-03805b4235f6",
+    )
+    resp = admin_request.post(
+        "areas.add_coordinates_area",
+        _data={
+            "first_coordinate": first_coordinate,
+            "second_coordinate": second_coordinate,
+            "coordinate_type": coordinate_type,
+            "radius": radius,
+        },
+        service_id=sample_broadcast_service.id,
+        message_id=bm.id,
+        message_type="broadcast",
+    )
+
     resp = admin_request.post(
         "areas.get_areas_by_ids",
-        _data={"area_ids": [coordinate_area_id]},
+        service_id=sample_broadcast_service.id,
+        message_id=bm.id,
+        message_type="broadcast",
+        _data={"area_ids": ["coordinates_922f8be9-1afe-4b3c-ade9-03805b4235f6"]},
     )
 
     assert resp["data"] == [
         {
-            "id": coordinate_area_id,
+            "id": "coordinates_922f8be9-1afe-4b3c-ade9-03805b4235f6",
             "name": expected_name,
             "geographic_id": None,
             "geography_type_name": "coordinates",
@@ -121,33 +181,37 @@ def test_get_areas_by_ids_returns_expected_coordinate_areas(admin_request, mocke
     "coordinate_area_id, expected_error",
     [
         (
-            # ID ends with postcode not coordinate_type
-            "coordinates_-2_57.15_30.0_AB10 1AL",
-            "Invalid coordinate values or coordinate type",
-        ),
-        (
-            # ID doesn't have the correct format - so splits incorrectly, raising ValueError
-            "coordinates_300000.0_30.0_easting_northing",
-            "Invalid coordinate area ID: 'coordinates_300000.0_30.0_easting_northing'",
-        ),
-        (
-            # ID doesn't have the correct format - so splits incorrectly, raising ValueError
-            "coordinates_xxx",
-            "Invalid coordinate area ID: 'coordinates_xxx'",
+            # ID doesnt contain a valid uuid
+            "coordinates_bad-uuid",
+            "Coordinate area not found: 'coordinates_bad-uuid'",
         ),
     ],
 )
 def test_get_areas_by_ids_returns_expected_error_for_invalid_coordinate_ids(
-    admin_request, coordinate_area_id, expected_error
+    admin_request, sample_broadcast_service, coordinate_area_id, expected_error
 ):
-    resp = admin_request.post("areas.get_areas_by_ids", _data={"area_ids": [coordinate_area_id]}, _expected_status=400)
+    bm = create_broadcast_message(service=sample_broadcast_service, content="test", reference="test")
+    resp = admin_request.post(
+        "areas.get_areas_by_ids",
+        service_id=sample_broadcast_service.id,
+        message_id=bm.id,
+        message_type="broadcast",
+        _data={"area_ids": [coordinate_area_id]},
+        _expected_status=400,
+    )
     assert resp["message"] == expected_error
 
 
-def test_get_areas_by_ids_returns_error_if_nonexistent_area(admin_request, notify_db_session):
+def test_get_areas_by_ids_returns_error_if_nonexistent_area(admin_request, notify_db_session, sample_broadcast_service):
+    bm = create_broadcast_message(service=sample_broadcast_service, content="test")
     nonexistent_area_id = uuid.uuid4()
     resp = admin_request.post(
-        "areas.get_areas_by_ids", _data={"area_ids": [str(nonexistent_area_id)]}, _expected_status=400
+        "areas.get_areas_by_ids",
+        service_id=sample_broadcast_service.id,
+        message_id=bm.id,
+        message_type="broadcast",
+        _data={"area_ids": [str(nonexistent_area_id)]},
+        _expected_status=400,
     )
     assert resp["message"] == "No area could be found for one or more area IDs"
 
@@ -759,9 +823,8 @@ def test_add_coordinates_area_returns_expected_updated_message(
         message_type=message_type,
     )
 
-    expected_area_id = f"coordinates_{first_coordinate}_{second_coordinate}_{radius}_{coordinate_type}"
-
-    assert message.areas["ids"] == [expected_area_id]
+    assert len(message.areas["ids"]) == 1
+    assert message.areas["ids"][0].startswith("coordinates_")
 
     if message_type == "broadcast":
         assert resp == message.serialize()
@@ -799,7 +862,7 @@ def test_add_coordinates_area_returns_expected_error_response_for_invalid_data(
         message_type="broadcast",
         _expected_status=400,
     )
-    assert resp["message"] == "Coordinates and radius must be valid values"
+    assert resp["message"] == "Enter radius, coordinate_type, first_coordinate and second_coordinate"
 
 
 @pytest.mark.parametrize("message_type", ["broadcast", "templates"])
@@ -865,3 +928,108 @@ def test_remove_area_returns_expetced_error_response_for_invalid_data(
     )
 
     assert resp["message"] == "area_id is required"
+
+
+def test_add_areas_from_template_returns_updated_broadcast(
+    admin_request,
+    sample_broadcast_service,
+):
+    broadcast = create_broadcast_message(
+        service=sample_broadcast_service,
+        content="broadcast",
+        reference="ref",
+    )
+
+    template = create_template(sample_broadcast_service)
+    template.areas = {
+        "ids": ["area-1", "area-2"],
+        "areas": [
+            {"id": "area-1", "name": "Area 1"},
+            {"id": "area-2", "name": "Area 2"},
+        ],
+    }
+
+    response = admin_request.post(
+        "areas.add_areas_from_template",
+        service_id=sample_broadcast_service.id,
+        message_id=broadcast.id,
+        template_id=template.id,
+    )
+
+    assert response["areas"] == template.areas
+
+
+def test_add_areas_from_template_updates_message(
+    admin_request,
+    sample_broadcast_service,
+):
+    broadcast = create_broadcast_message(
+        service=sample_broadcast_service,
+        content="broadcast",
+        reference="ref",
+    )
+
+    template = create_template(sample_broadcast_service)
+    template.areas = {
+        "ids": ["area-1"],
+        "areas": [{"id": "area-1", "name": "Area 1"}],
+    }
+
+    admin_request.post(
+        "areas.add_areas_from_template",
+        service_id=sample_broadcast_service.id,
+        message_id=broadcast.id,
+        template_id=template.id,
+    )
+
+    assert broadcast.areas == template.areas
+
+
+def test_add_areas_from_template_returns_400_when_broadcast_not_found(
+    admin_request,
+    mocker,
+    sample_broadcast_service,
+):
+    mocker.patch(
+        "app.areas.rest._get_message",
+        side_effect=ValueError,
+    )
+
+    response = admin_request.post(
+        "areas.add_areas_from_template",
+        service_id=sample_broadcast_service.id,
+        message_id="bad-id",
+        template_id="template-id",
+        _expected_status=400,
+    )
+
+    assert response == {"message": "Message or template not found"}
+
+
+def test_add_areas_from_template_returns_400_when_template_not_found(
+    admin_request,
+    mocker,
+    sample_broadcast_service,
+):
+    broadcast = create_broadcast_message(
+        service=sample_broadcast_service,
+        content="broadcast",
+        reference="ref",
+    )
+
+    get_message = mocker.patch("app.areas.rest._get_message")
+
+    get_message.side_effect = [
+        broadcast,
+        ValueError(),
+    ]
+
+    response = admin_request.post(
+        "areas.add_areas_from_template",
+        service_id=sample_broadcast_service.id,
+        message_id=broadcast.id,
+        template_id="bad-id",
+        _expected_status=400,
+    )
+
+    assert response == {"message": "Message or template not found"}
