@@ -149,13 +149,12 @@ def get_areas_by_geographic_ids_and_type():
 def get_geography_types():
     """Returns a list of geography types/libraries, with their latest version ID"""
     results = AreasDAO.get_geography_types()
-    local_authority_routes = ["counties_and_unitary_authorities", "local_authority_districts"]
     geography_types = []
 
     # Combine county and unitary authorities and local authority
     # districts into "local authorities" type
     for version_id, geography_type in results:
-        if geography_type.route not in local_authority_routes:
+        if geography_type.route not in AreasDAO.LOCAL_AUTHORITY_ROUTES:
             geography_types.append(
                 {
                     "id": str(geography_type.id),

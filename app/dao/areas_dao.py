@@ -12,6 +12,11 @@ class AreasDAO:
     """Data access object for querying and manipulating geographic areas,
     using GeographyPolygons, GeographyType and GeographyVersion models"""
 
+    LOCAL_AUTHORITY_ROUTES = (
+        "counties_and_unitary_authorities",
+        "local_authority_districts",
+    )
+
     # -------------------------------------
     # The following methods are for inserting data into database, with add-areas command
 
@@ -176,44 +181,57 @@ class AreasDAO:
         )
 
     @staticmethod
+    def get_version_ids(library):
+        """Return the version IDs for a library route or a version ID."""
+        if not library:
+            return []
+
+        if library == "local_authorities":
+            routes = AreasDAO.LOCAL_AUTHORITY_ROUTES
+        else:
+            try:
+                uuid.UUID(str(library))
+            except (TypeError, ValueError, AttributeError):
+                routes = (library,)
+            else:
+                return [library]
+
+        version_ids = []
+        for route in routes:
+            geography_type = AreasDAO.get_geography_type(route)
+            if geography_type:
+                version_ids.append(geography_type[0])
+
+        return version_ids
+
+    @staticmethod
     def get_geography_type_examples(type_route):
         """Returns the area count and first four area names for a
         geography type with specified route"""
-        if type_route == "local_authorities":
-            latest_versions = AreasDAO.get_latest_versions_for_local_authorities()
+        version_ids = AreasDAO.get_version_ids(type_route)
+        if not version_ids:
+            return {
+                "count": 0,
+                "examples": [],
+            }
 
-            area_query = GeographyPolygons.query.filter(
-                GeographyPolygons.geography_version_id.in_(latest_versions),
+        area_query = GeographyPolygons.query.filter(
+            GeographyPolygons.geography_version_id.in_(version_ids),
+        )
+
+        if len(version_ids) > 1:
+            area_query = area_query.filter(
                 GeographyPolygons.parent_geography_id.is_(None),
                 GeographyPolygons.is_selectable.is_(False),
             )
-
-            areas = area_query.order_by(GeographyPolygons.id).all()
-
             unique_areas = {}
-            for area in areas:
+            for area in area_query.order_by(GeographyPolygons.id).all():
                 unique_areas.setdefault(area.name, area)
-
             areas = sorted(unique_areas.values(), key=lambda area: area.name)
             count = len(unique_areas)
             examples = [area.name for area in areas[:4]]
-
         else:
-            geography_type = AreasDAO.get_geography_type(type_route)
-            latest_version = geography_type[0] if geography_type else None
-
-            if latest_version is None:
-                return {
-                    "count": 0,
-                    "examples": [],
-                }
-
-            area_query = GeographyPolygons.query.filter_by(
-                geography_version_id=latest_version,
-            )
-
             count = area_query.count()
-
             examples = [area.name for area in area_query.order_by(GeographyPolygons.name).limit(4).all()]
 
         return {
@@ -225,18 +243,10 @@ class AreasDAO:
     def get_areas(version_id, parent_id=None):
         """Returns unique list of areas either with specified parent_id,
         or without parent, for specified geography type route"""
-        if version_id == "local_authorities":
-            # This is the "ID" we made for the merged type for those types
-            # so really we just want to retrieve latest areas for both types
-            latest_versions = AreasDAO.get_latest_versions_for_local_authorities()
-
-            area_query = GeographyPolygons.query.filter(
-                GeographyPolygons.geography_version_id.in_(latest_versions),
-            )
-        else:
-            area_query = GeographyPolygons.query.filter(
-                GeographyPolygons.geography_version_id == version_id,
-            )
+        version_ids = AreasDAO.get_version_ids(version_id)
+        area_query = GeographyPolygons.query.filter(
+            GeographyPolygons.geography_version_id.in_(version_ids),
+        )
 
         if parent_id is not None:
             area_query = area_query.filter(
@@ -261,17 +271,7 @@ class AreasDAO:
     @staticmethod
     def get_latest_versions_for_local_authorities():
         """Returns the latest versions for local authority routes"""
-        local_authority_routes = [
-            "counties_and_unitary_authorities",
-            "local_authority_districts",
-        ]
-        latest_versions = []
-        for route in local_authority_routes:
-            geography_type = AreasDAO.get_geography_type(route)
-            if geography_type:
-                latest_versions.append(geography_type[0])
-
-        return latest_versions
+        return AreasDAO.get_version_ids("local_authorities")
 
     @staticmethod
     def get_areas_by_ids(area_ids, version_id=None):
@@ -283,12 +283,7 @@ class AreasDAO:
         geography_type_route = case(
             (
                 and_(
-                    GeographyType.route.in_(
-                        [
-                            "counties_and_unitary_authorities",
-                            "local_authority_districts",
-                        ]
-                    ),
+                    GeographyType.route.in_(AreasDAO.LOCAL_AUTHORITY_ROUTES),
                     GeographyPolygons.is_selectable.is_(True),
                 ),
                 "wards",
@@ -311,18 +306,13 @@ class AreasDAO:
             )
         )
 
-        if version_id == "local_authorities":
-            version_ids = AreasDAO.get_latest_versions_for_local_authorities()
-
+        if version_id is not None:
+            version_ids = AreasDAO.get_version_ids(version_id)
             if not version_ids:
                 return []
 
             area_query = area_query.filter(
                 GeographyPolygons.geography_version_id.in_(version_ids),
-            )
-        elif version_id:
-            area_query = area_query.filter(
-                GeographyPolygons.geography_version_id == version_id,
             )
 
         areas = area_query.filter(GeographyPolygons.id.in_(area_ids)).all()
@@ -339,24 +329,16 @@ class AreasDAO:
     def get_areas_by_names(area_names, type_route=None):
         area_query = GeographyPolygons.query
 
-        if type_route == "local_authorities":
-            latest_versions = AreasDAO.get_latest_versions_for_local_authorities()
-
-            if not latest_versions:
+        if type_route:
+            version_ids = AreasDAO.get_version_ids(type_route)
+            if not version_ids:
                 return []
 
             area_query = area_query.filter(
-                GeographyPolygons.geography_version_id.in_(latest_versions),
-                GeographyPolygons.is_selectable.is_(False),
+                GeographyPolygons.geography_version_id.in_(version_ids),
             )
-        elif type_route:
-            geography_type = AreasDAO.get_geography_type(type_route)
-            if not geography_type:
-                return []
-
-            area_query = area_query.filter(
-                GeographyPolygons.geography_version_id == geography_type[0],
-            )
+            if len(version_ids) > 1:
+                area_query = area_query.filter(GeographyPolygons.is_selectable.is_(False))
 
         return area_query.filter(
             GeographyPolygons.name.in_(area_names),
@@ -370,23 +352,13 @@ class AreasDAO:
 
         area_query = GeographyPolygons.query
 
-        if type_route == "local_authorities":
-            latest_versions = AreasDAO.get_latest_versions_for_local_authorities()
-
-            if not latest_versions:
+        if type_route:
+            version_ids = AreasDAO.get_version_ids(type_route)
+            if not version_ids:
                 return []
 
             area_query = area_query.filter(
-                GeographyPolygons.geography_version_id.in_(latest_versions),
-            )
-
-        elif type_route:
-            geography_type = AreasDAO.get_geography_type(type_route)
-            if not geography_type:
-                return []
-
-            area_query = area_query.filter(
-                GeographyPolygons.geography_version_id == geography_type[0],
+                GeographyPolygons.geography_version_id.in_(version_ids),
             )
 
         return [
@@ -496,23 +468,7 @@ class AreasDAO:
     def get_dominant_parent_geography_id(area_wkt, type_route="local_authorities"):
         """Return the ID of the area intersecting the largest part of area_wkt."""
 
-        parent_type_version_ids = []
-
-        if type_route == "local_authorities":
-            geography_routes = [
-                "counties_and_unitary_authorities",
-                "local_authority_districts",
-            ]
-
-            for route in geography_routes:
-                geography_type = AreasDAO.get_geography_type(route)
-                if geography_type:
-                    parent_type_version_ids.append(geography_type[0])
-        else:
-            geography_type = AreasDAO.get_geography_type(type_route)
-            if geography_type:
-                parent_type_version_ids.append(geography_type[0])
-
+        parent_type_version_ids = AreasDAO.get_version_ids(type_route)
         if not parent_type_version_ids:
             return None
 

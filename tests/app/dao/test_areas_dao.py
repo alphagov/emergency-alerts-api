@@ -229,7 +229,7 @@ def test_get_areas_returns_expected_data_for_version_id(notify_db_session):
     version = AreasDAO.add_geography_version(geography_type.id, "1.0.0", "test_areas.csv")
     area1 = create_area(notify_db_session, geography_version_id=version.id)
     area2 = create_area(notify_db_session, geography_version_id=version.id, name="Test Area2")
-    assert AreasDAO.get_areas(version.id) == [area1, area2]
+    assert AreasDAO.get_areas(str(version.id)) == [area1, area2]
 
 
 def test_get_areas_returns_expected_data_for_version_and_parent_id(notify_db_session):
