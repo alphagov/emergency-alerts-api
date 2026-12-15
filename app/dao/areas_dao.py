@@ -305,8 +305,8 @@ class AreasDAO:
         return AreasDAO.get_version_ids("local_authorities")
 
     @staticmethod
-    def get_areas_by_ids(area_ids, version_id=None):
-        """Returns the area for the specified area IDs (uuids) and version_id"""
+    def get_areas_by_ids(area_ids):
+        """Returns areas for the specified IDs (UUIDs)."""
 
         has_children = AreasDAO._area_has_children()
         geography_type_route = case(
@@ -342,15 +342,6 @@ class AreasDAO:
                 GeographyVersion.geography_type_id == GeographyType.id,
             )
         )
-
-        if version_id is not None:
-            version_ids = AreasDAO.get_version_ids(version_id)
-            if not version_ids:
-                return []
-
-            area_query = area_query.filter(
-                GeographyPolygons.geography_version_id.in_(version_ids),
-            )
 
         areas = area_query.filter(GeographyPolygons.id.in_(area_ids)).all()
 

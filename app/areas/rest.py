@@ -37,6 +37,16 @@ areas_blueprint = Blueprint(
 )
 
 
+def _get_area_by_id(area_id):
+    try:
+        area_uuid = uuid.UUID(str(area_id))
+    except (TypeError, ValueError):
+        return None
+
+    areas = AreasDAO.get_areas_by_ids({area_uuid})
+    return areas[0]["area"] if areas else None
+
+
 @areas_blueprint.route("/<area_id>", methods=["GET"])
 def get_area_by_id(area_id):
     area_data = AreasDAO.get_area(area_id)
@@ -259,12 +269,11 @@ def add_areas(service_id, message_id, message_type):
 
     data = request.get_json() or {}
     area_ids = data.get("area_ids") or []
-    version_id = data.get("version_id")
 
     if not area_ids:
         return jsonify({"message": "area_ids is required"}), 400
 
-    areas = AreasDAO.get_areas_by_ids(set(area_ids), version_id)
+    areas = AreasDAO.get_areas_by_ids(set(area_ids))
 
     if len(areas) != len(set(area_ids)):
         return (
@@ -402,11 +411,10 @@ def get_custom_area_centroid():
     """
     data = request.get_json() or {}
     area_id = data.get("area_id")
-    library_type = data.get("library_type")
-    if not area_id or not library_type:
-        return jsonify({"message": "area_id or library_type not specified"}), 400
+    if not area_id:
+        return jsonify({"message": "area_id not specified"}), 400
 
-    area = AreasDAO.get_area_by_geographic_id_and_type_route(area_id, library_type)
+    area = _get_area_by_id(area_id)
     if not area:
         return jsonify({"message": "Area not found"}), 400
 
@@ -419,19 +427,15 @@ def get_custom_area_centroid():
 
 @areas_blueprint.route("/custom-area", methods=["POST"])
 def create_custom_area():
-    """Creates a custom area using the radius and centroid of the given area_id and library_type
+    """Creates a custom area using the radius and centroid of the given area ID
     Returns WKT string of created area"""
     data = request.get_json() or {}
     radius = data.get("radius")
     area_id = data.get("area_id")
-    library_type = data.get("library_type")
-    if radius is None or not area_id or not library_type:
-        return jsonify({"message": "Enter area_id, radius and library_type to create custom area"}), 400
+    if radius is None or not area_id:
+        return jsonify({"message": "Enter area_id and radius to create custom area"}), 400
 
-    area = AreasDAO.get_area_by_geographic_id_and_type_route(
-        area_id,
-        library_type,
-    )
+    area = _get_area_by_id(area_id)
     if not area:
         return jsonify({"message": "Area not found"}), 400
 
@@ -445,7 +449,7 @@ def create_custom_area():
 @areas_blueprint.route("/<service_id>/<message_id>/<message_type>/add-custom-area", methods=["POST"])
 def add_custom_area(service_id, message_id, message_type):
     """
-    Adds custom area, using the area_id, radius and library_type data from request
+    Adds a radius around the area identified by its GUID.
     """
     try:
         message = _get_message(
@@ -459,15 +463,11 @@ def add_custom_area(service_id, message_id, message_type):
     data = request.get_json() or {}
     area_id = data.get("area_id")
     radius = data.get("radius")
-    library_type = data.get("library_type")
 
-    if radius is None or not area_id or not library_type:
-        return jsonify({"message": "Enter area_id, radius and library_type to create custom area"}), 400
+    if radius is None or not area_id:
+        return jsonify({"message": "Enter area_id and radius to create custom area"}), 400
 
-    area = AreasDAO.get_area_by_geographic_id_and_type_route(
-        area_id,
-        library_type,
-    )
+    area = _get_area_by_id(area_id)
     if not area:
         return jsonify({"message": "Area not found"}), 400
 
@@ -483,8 +483,7 @@ def add_custom_area(service_id, message_id, message_type):
         circle,
     )
 
-    _, geography_type = AreasDAO.get_geography_type(library_type)
-    name_singular = geography_type.name_singular
+    name_singular = area.geography_version.geography_type.name_singular
 
     name = f"{radius:g}km around the {name_singular} {area.geographic_id}"
     parent_area = AreasDAO.get_parent_area_name(centroid.wkt)
