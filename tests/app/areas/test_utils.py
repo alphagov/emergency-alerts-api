@@ -111,18 +111,33 @@ def test_convert_to_long_lat_coordinates_returns_error_for_invalid_data(
 
 
 def test_get_parent_area_name(notify_db_session):
-    geography_type = AreasDAO.add_geography_type_if_not_already_stored(
-        "Test Name", "local_authority_districts", "test area"
-    )
+    geography_type = AreasDAO.add_geography_type_if_not_already_stored("Test Name", "local_authorities", "test area")
     version = AreasDAO.add_geography_version(geography_type.id, "1.0.0", "test_areas.csv")
-    create_area(notify_db_session, geography_version_id=version.id, is_selectable=True, name="Test Parent, City of")
+    parent = create_area(
+        notify_db_session,
+        geography_version_id=version.id,
+        is_selectable=True,
+        name="Greater London",
+    )
+    local_authority = create_area(
+        notify_db_session,
+        geography_version_id=version.id,
+        is_selectable=True,
+        name="Test Parent, City of",
+        parent_geography_id=parent.id,
+    )
+    create_area(
+        notify_db_session,
+        geography_version_id=version.id,
+        is_selectable=True,
+        name="Test Ward",
+        parent_geography_id=local_authority.id,
+    )
     assert AreasDAO.get_parent_area_name("POINT (-0.125 51.505)") == "City of Test Parent"
 
 
 def test_get_parent_area_name_returns_None_if_no_overlapping_area(notify_db_session):
-    geography_type = AreasDAO.add_geography_type_if_not_already_stored(
-        "Test Name", "local_authority_districts", "test area"
-    )
+    geography_type = AreasDAO.add_geography_type_if_not_already_stored("Test Name", "local_authorities", "test area")
     version = AreasDAO.add_geography_version(geography_type.id, "1.0.0", "test_areas.csv")
     create_area(notify_db_session, geography_version_id=version.id, is_selectable=True, name="Test Parent")
     assert AreasDAO.get_parent_area_name("POINT (-2 54)") is None

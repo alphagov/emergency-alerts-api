@@ -233,14 +233,64 @@ def test_get_areas_by_version_id_returns_expected_areas(admin_request, notify_db
             **test_area1.serialize(),
             "id": str(test_area1.id),
             "geography_version_id": str(test_area1.geography_version_id),
+            "has_children": False,
         },
         {
             **test_area2.serialize(),
             # Serialize methods returns all values as strings so cast the existing uuid values to strings
             "id": str(test_area2.id),
             "geography_version_id": str(test_area2.geography_version_id),
+            "has_children": False,
         },
     ]
+
+
+def test_get_areas_by_version_id_includes_whether_areas_have_children(admin_request, notify_db_session):
+    test_area = create_area_with_type_and_version(notify_db_session)
+    child_area = create_area(
+        notify_db_session,
+        test_area.geography_version_id,
+        geographic_id="test456",
+        name="Child area",
+        parent_geography_id=test_area.id,
+    )
+
+    resp = admin_request.get("areas.get_areas_by_version_id", version_id=test_area.geography_version_id)
+    areas_by_id = {area["id"]: area for area in resp["data"]}
+    child_areas_resp = admin_request.get(
+        "areas.get_areas_by_version_id",
+        version_id=test_area.geography_version_id,
+        parent_id=test_area.id,
+    )
+
+    assert areas_by_id[str(test_area.id)]["has_children"] is True
+    assert child_areas_resp["data"][0]["id"] == str(child_area.id)
+    assert child_areas_resp["data"][0]["has_children"] is False
+
+
+def test_get_areas_with_children_returns_all_non_leaf_areas(admin_request, notify_db_session):
+    parent_area = create_area_with_type_and_version(notify_db_session, name="County")
+    child_area = create_area(
+        notify_db_session,
+        parent_area.geography_version_id,
+        name="District",
+        parent_geography_id=parent_area.id,
+    )
+    leaf_area = create_area(
+        notify_db_session,
+        parent_area.geography_version_id,
+        name="Ward",
+        parent_geography_id=child_area.id,
+    )
+
+    resp = admin_request.get(
+        "areas.get_areas_with_children_by_version_id",
+        version_id=parent_area.geography_version_id,
+    )
+
+    assert [area["name"] for area in resp["data"]] == ["County", "District"]
+    assert all(area["has_children"] for area in resp["data"])
+    assert all(area["id"] != str(leaf_area.id) for area in resp["data"])
 
 
 def test_get_areas_by_version_id_returns_no_areas_if_version_has_no_areas(admin_request, notify_db_session):
@@ -253,7 +303,7 @@ def test_get_areas_by_version_id_returns_no_areas_if_version_has_no_areas(admin_
 def test_get_local_authorities_areas_by_names_returns_expected_area_ids(admin_request, notify_db_session):
     local_authorities_type = create_geography_type(
         notify_db_session,
-        route="counties_and_unitary_authorities",
+        route="local_authorities",
     )
     version = create_geography_version(
         notify_db_session,
@@ -262,6 +312,14 @@ def test_get_local_authorities_areas_by_names_returns_expected_area_ids(admin_re
     test_area1 = create_area(
         notify_db_session,
         geography_version_id=version.id,
+        is_selectable=True,
+    )
+    create_area(
+        notify_db_session,
+        geography_version_id=version.id,
+        name=test_area1.name,
+        parent_geography_id=str(test_area1.id),
+        is_selectable=True,
     )
     resp = admin_request.post(
         "areas.get_local_authorities_areas_by_names",
@@ -288,7 +346,7 @@ def test_get_local_authorities_areas_by_names_returns_error_response_for_invalid
 ):
     local_authorities_type = create_geography_type(
         notify_db_session,
-        route="counties_and_unitary_authorities",
+        route="local_authorities",
     )
     version = create_geography_version(
         notify_db_session,
@@ -366,8 +424,17 @@ def test_get_flood_warning_areas_by_geographic_ids_returns_error_response_for_in
 def test_get_geography_types_returns_expected_geography_types(admin_request, notify_db_session):
     test_type = create_geography_type(notify_db_session)
     test_version = create_geography_version(notify_db_session, geography_type_id=test_type.id)
+    local_authorities_type = create_geography_type(
+        notify_db_session,
+        route="local_authorities",
+        name="Local Authorities",
+    )
+    local_authorities_version = create_geography_version(
+        notify_db_session,
+        geography_type_id=local_authorities_type.id,
+    )
     resp = admin_request.get("areas.get_geography_types")
-    # 3 types, test_type, local_authorities (the composite type we make) and coordinates
+    # 3 types: test_type, local_authorities, and coordinates
     assert len(resp["data"]) == 3
     assert {
         "id": str(test_type.id),
@@ -375,6 +442,13 @@ def test_get_geography_types_returns_expected_geography_types(admin_request, not
         "name_singular": test_type.name_singular,
         "route": test_type.route,
         "version_id": str(test_version.id),
+    } in resp["data"]
+    assert {
+        "id": str(local_authorities_type.id),
+        "name": local_authorities_type.name,
+        "name_singular": local_authorities_type.name_singular,
+        "route": "local_authorities",
+        "version_id": str(local_authorities_version.id),
     } in resp["data"]
 
 
@@ -830,6 +904,57 @@ def test_add_coordinates_area_returns_expected_updated_message(
         assert resp == message.serialize()
     else:
         assert resp == template_schema.dump(message)
+
+
+def test_add_coordinates_area_name_includes_overlapping_local_authority(
+    admin_request,
+    notify_db_session,
+    sample_broadcast_service,
+):
+    create_country_area_data_for_coordinates_checks(notify_db_session)
+    geography_type = create_geography_type(
+        notify_db_session,
+        name="Test Local Authorities",
+        route="local_authorities",
+    )
+    version = create_geography_version(notify_db_session, geography_type_id=geography_type.id)
+    county = create_area(
+        notify_db_session,
+        geography_version_id=version.id,
+        name="Greater London",
+    )
+    westminster = create_area(
+        notify_db_session,
+        geography_version_id=version.id,
+        name="Westminster",
+        parent_geography_id=county.id,
+    )
+    create_area(
+        notify_db_session,
+        geography_version_id=version.id,
+        name="Westminster Ward",
+        parent_geography_id=westminster.id,
+    )
+    message = create_broadcast_message(
+        service=sample_broadcast_service,
+        content="test",
+        reference="test",
+    )
+
+    admin_request.post(
+        "areas.add_coordinates_area",
+        _data={
+            "first_coordinate": 51.5074,
+            "second_coordinate": -0.1278,
+            "coordinate_type": "latitude_longitude",
+            "radius": 5,
+        },
+        service_id=sample_broadcast_service.id,
+        message_id=message.id,
+        message_type="broadcast",
+    )
+
+    assert message.areas["names"][0] == ("5km around 51.5074 latitude, -0.1278 longitude, in Westminster")
 
 
 @pytest.mark.parametrize(

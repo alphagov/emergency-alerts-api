@@ -253,18 +253,9 @@ def test_get_areas_returns_None_for_nonexistent_version_and_parent_id(notify_db_
 
 
 def test_get_latest_versions_for_local_authorities_returns_expected_data(notify_db_session):
-    local_authority_districts_type = create_geography_type(notify_db_session, route="local_authority_districts")
-    county_and_unitary_authorities_type = create_geography_type(
-        notify_db_session, route="counties_and_unitary_authorities", name="Test 2"
-    )
-    local_authority_districts_version = create_geography_version(notify_db_session, local_authority_districts_type.id)
-    county_and_unitary_authorities_version = create_geography_version(
-        notify_db_session, county_and_unitary_authorities_type.id
-    )
-    assert AreasDAO.get_latest_versions_for_local_authorities() == [
-        county_and_unitary_authorities_version.id,
-        local_authority_districts_version.id,
-    ]
+    local_authorities_type = create_geography_type(notify_db_session, route="local_authorities")
+    local_authorities_version = create_geography_version(notify_db_session, local_authorities_type.id)
+    assert AreasDAO.get_latest_versions_for_local_authorities() == [local_authorities_version.id]
 
 
 def test_get_latest_versions_for_local_authorities_returns_None_if_missing_types(notify_db_session):
@@ -309,23 +300,38 @@ def test_get_areas_by_ids_filters_by_version_id(notify_db_session):
 
 
 def test_get_areas_by_ids_returns_areas_with_ward_type(notify_db_session):
-    geography_type = AreasDAO.add_geography_type_if_not_already_stored(
-        "Test Name", "local_authority_districts", "test area"
-    )
+    geography_type = AreasDAO.add_geography_type_if_not_already_stored("Test Name", "local_authorities", "test area")
     version = AreasDAO.add_geography_version(geography_type.id, "1.0.0", "test_areas.csv")
-    test_area = create_area(notify_db_session, geography_version_id=version.id, is_selectable=True)
+    local_authority = create_area(notify_db_session, geography_version_id=version.id, is_selectable=True)
+    ward = create_area(
+        notify_db_session,
+        geography_version_id=version.id,
+        parent_geography_id=str(local_authority.id),
+        is_selectable=True,
+    )
 
     result = AreasDAO.get_areas_by_ids(
-        [test_area.id],
-        version_id=test_area.geography_version_id,
+        [local_authority.id, ward.id],
+        version_id=local_authority.geography_version_id,
     )
 
-    assert result == [
-        {
-            "area": test_area,
-            "geography_type_name": "wards",
-        }
-    ]
+    assert {item["area"].id: item["geography_type_name"] for item in result} == {
+        local_authority.id: "local_authorities",
+        ward.id: "wards",
+    }
+
+
+def test_get_areas_by_ids_preserves_legacy_ward_type_for_historic_areas(notify_db_session):
+    geography_type = AreasDAO.add_geography_type_if_not_already_stored(
+        "Legacy Local Authority Districts", "local_authority_districts", "local authority district"
+    )
+    version = AreasDAO.add_geography_version(geography_type.id, "1.0.0", "test_areas.csv", state="inactive")
+    ward = create_area(notify_db_session, geography_version_id=version.id, is_selectable=True)
+
+    result = AreasDAO.get_areas_by_ids([ward.id])
+
+    assert result[0]["area"] == ward
+    assert result[0]["geography_type_name"] == "wards"
 
 
 def test_get_areas_by_ids_returns_empty_list_for_local_authorities_without_versions(notify_db_session):
@@ -414,12 +420,24 @@ def test_create_circle_area_returns_expected_wkt(notify_db_session):
 
 
 def test_get_dominant_parent_geography_id_returns_expected_parent_geography(notify_db_session):
-    geography_type = AreasDAO.add_geography_type_if_not_already_stored(
-        "Test Name", "local_authority_districts", "test area"
-    )
+    geography_type = AreasDAO.add_geography_type_if_not_already_stored("Test Name", "local_authorities", "test area")
     version = AreasDAO.add_geography_version(geography_type.id, "1.0.0", "test_areas.csv")
-    parent_local_authority = create_area(notify_db_session, geography_version_id=version.id, is_selectable=True)
-    assert AreasDAO.get_dominant_parent_geography_id("POINT (-0.125 51.505)") == parent_local_authority.id
+    county = create_area(notify_db_session, geography_version_id=version.id, name="Test County", is_selectable=True)
+    local_authority = create_area(
+        notify_db_session,
+        geography_version_id=version.id,
+        name="Test District",
+        parent_geography_id=county.id,
+        is_selectable=True,
+    )
+    create_area(
+        notify_db_session,
+        geography_version_id=version.id,
+        name="Test Ward",
+        parent_geography_id=local_authority.id,
+        is_selectable=True,
+    )
+    assert AreasDAO.get_dominant_parent_geography_id("POINT (-0.125 51.505)") == local_authority.id
 
 
 def test_get_dominant_parent_geography_id_returns_None_if_no_overlapping_geography(notify_db_session):

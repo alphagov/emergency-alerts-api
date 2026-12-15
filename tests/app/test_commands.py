@@ -10,6 +10,7 @@ from app.commands import (
     audit_broadcast_areas,
     local_dev_broadcast_permissions,
 )
+from app.dao.areas_dao import AreasDAO
 from app.dao.services_dao import dao_add_user_to_service
 from app.models import (
     BROADCAST_TYPE,
@@ -19,7 +20,12 @@ from app.models import (
     GeographyType,
     GeographyVersion,
 )
-from tests.app.db import create_broadcast_message, create_template, create_user
+from tests.app.db import (
+    create_area,
+    create_broadcast_message,
+    create_template,
+    create_user,
+)
 
 
 def test_local_dev_broadcast_permissions(
@@ -96,10 +102,53 @@ def test_add_areas(notify_api, notify_db_session):
         'countries,Countries,"POLYGON ((0 0, 10 0, 10 10, 0 0))",\n'
         'test-area,Test area,"POLYGON ((0 0, 1 0, 1 1, 0 0))",\n'
     )
+    local_authority_data = (
+        "geographic_id,name,geometry,parent_geography_id\n"
+        'county,County One,"POLYGON ((0 0, 10 0, 10 10, 0 0))",\n'
+        'unitary,Unitary One,"POLYGON ((0 0, 10 0, 10 10, 0 0))",\n'
+    )
+    district_data = (
+        "geographic_id,name,geometry,parent_geography_id\n"
+        'district,District One,"POLYGON ((0 0, 10 0, 10 10, 0 0))",county\n'
+    )
+    ward_data = (
+        "geographic_id,name,geometry,parent_geography_id\n"
+        'county-ward,Ward One,"POLYGON ((0 0, 10 0, 10 10, 0 0))",county\n'
+        'district-ward,Ward Two,"POLYGON ((0 0, 10 0, 10 10, 0 0))",district\n'
+    )
+    source_data = {
+        "1.0.0/counties_and_unitary_authorities.csv": local_authority_data,
+        "1.0.0/local_authority_districts.csv": district_data,
+        "1.0.0/wards.csv": ward_data,
+    }
+
+    legacy_versions = []
+    legacy_areas = []
+    for route in AreasDAO.LEGACY_LOCAL_AUTHORITY_ROUTES:
+        geography_type = GeographyType(name=f"Legacy {route}", route=route, name_singular=route)
+        notify_db_session.add(geography_type)
+        notify_db_session.flush()
+        geography_version = GeographyVersion(
+            geography_type_id=geography_type.id,
+            version="1.0.0",
+            source_url=f"{route}.csv",
+            state="active",
+        )
+        notify_db_session.add(geography_version)
+        notify_db_session.flush()
+        legacy_versions.append(geography_version)
+        legacy_areas.append(
+            create_area(
+                notify_db_session,
+                geography_version_id=geography_version.id,
+                geographic_id=f"historic-{route}",
+                is_selectable=True,
+            )
+        )
 
     s3 = Mock()
     s3.get_object.side_effect = lambda **kwargs: {
-        "Body": BytesIO(csv_data.encode("utf-8")),
+        "Body": BytesIO(source_data.get(kwargs["Key"], csv_data).encode("utf-8")),
     }
     with (
         patch.dict(
@@ -137,6 +186,23 @@ def test_add_areas(notify_api, notify_db_session):
     }
     assert to_shape(polygons_by_name["Countries"].geometry).wkt == "POLYGON ((0 0, 10 0, 10 10, 0 0))"
     assert to_shape(polygons_by_name["Test area"].geometry).wkt == "POLYGON ((0 0, 1 0, 1 1, 0 0))"
+
+    local_authorities_type = GeographyType.query.filter_by(route="local_authorities").one()
+    local_authorities_version = GeographyVersion.query.filter_by(
+        geography_type_id=local_authorities_type.id,
+        version="1.0.0",
+    ).one()
+    local_authority_areas = {
+        area.geographic_id: area
+        for area in GeographyPolygons.query.filter_by(geography_version_id=local_authorities_version.id).all()
+    }
+    assert set(local_authority_areas) == {"county", "unitary", "district", "county-ward", "district-ward"}
+    assert local_authority_areas["district"].parent_geography_id == local_authority_areas["county"].id
+    assert local_authority_areas["county-ward"].parent_geography_id == local_authority_areas["county"].id
+    assert local_authority_areas["district-ward"].parent_geography_id == local_authority_areas["district"].id
+    assert all(area.is_selectable for area in local_authority_areas.values())
+    assert all(version.state == "inactive" for version in legacy_versions)
+    assert all(GeographyPolygons.query.get(area.id) for area in legacy_areas)
 
 
 def test_add_areas_requires_bucket_name(notify_api):
