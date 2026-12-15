@@ -3,6 +3,7 @@ import uuid
 import pandas as pd
 from geoalchemy2 import WKTElement
 from sqlalchemy import Integer, and_, bindparam, case, func, insert, text
+from sqlalchemy.orm import aliased
 
 from app import db
 from app.models import GeographyPolygons, GeographyType, GeographyVersion
@@ -12,7 +13,7 @@ class AreasDAO:
     """Data access object for querying and manipulating geographic areas,
     using GeographyPolygons, GeographyType and GeographyVersion models"""
 
-    LOCAL_AUTHORITY_ROUTES = (
+    LEGACY_LOCAL_AUTHORITY_ROUTES = (
         "counties_and_unitary_authorities",
         "local_authority_districts",
     )
@@ -49,6 +50,14 @@ class AreasDAO:
         db.session.add(geography_version)
         db.session.flush()
         return geography_version
+
+    @staticmethod
+    def deactivate_geography_versions_for_routes(routes):
+        geography_type_ids = db.session.query(GeographyType.id).filter(GeographyType.route.in_(routes))
+        return GeographyVersion.query.filter(
+            GeographyVersion.geography_type_id.in_(geography_type_ids),
+            GeographyVersion.state == "active",
+        ).update({"state": "inactive"}, synchronize_session=False)
 
     @staticmethod
     def add_geography_polygons(rows, geography_version_id, parent_areas, sub_area, is_selectable):
@@ -186,23 +195,25 @@ class AreasDAO:
         if not library:
             return []
 
-        if library == "local_authorities":
-            routes = AreasDAO.LOCAL_AUTHORITY_ROUTES
+        try:
+            uuid.UUID(str(library))
+        except (TypeError, ValueError, AttributeError):
+            geography_type = AreasDAO.get_geography_type(library)
+            return [geography_type[0]] if geography_type else []
         else:
-            try:
-                uuid.UUID(str(library))
-            except (TypeError, ValueError, AttributeError):
-                routes = (library,)
-            else:
-                return [library]
+            return [library]
 
-        version_ids = []
-        for route in routes:
-            geography_type = AreasDAO.get_geography_type(route)
-            if geography_type:
-                version_ids.append(geography_type[0])
-
-        return version_ids
+    @staticmethod
+    def _area_has_children():
+        child_area = aliased(GeographyPolygons)
+        return (
+            db.session.query(child_area.id)
+            .filter(
+                child_area.parent_geography_id == GeographyPolygons.id,
+                child_area.geography_version_id == GeographyPolygons.geography_version_id,
+            )
+            .exists()
+        )
 
     @staticmethod
     def get_geography_type_examples(type_route):
@@ -219,20 +230,8 @@ class AreasDAO:
             GeographyPolygons.geography_version_id.in_(version_ids),
         )
 
-        if len(version_ids) > 1:
-            area_query = area_query.filter(
-                GeographyPolygons.parent_geography_id.is_(None),
-                GeographyPolygons.is_selectable.is_(False),
-            )
-            unique_areas = {}
-            for area in area_query.order_by(GeographyPolygons.id).all():
-                unique_areas.setdefault(area.name, area)
-            areas = sorted(unique_areas.values(), key=lambda area: area.name)
-            count = len(unique_areas)
-            examples = [area.name for area in areas[:4]]
-        else:
-            count = area_query.count()
-            examples = [area.name for area in area_query.order_by(GeographyPolygons.name).limit(4).all()]
+        count = area_query.count()
+        examples = [area.name for area in area_query.order_by(GeographyPolygons.name).limit(4).all()]
 
         return {
             "count": count,
@@ -257,33 +256,71 @@ class AreasDAO:
                 GeographyPolygons.parent_geography_id.is_(None),
             )
 
-        areas = area_query.order_by(
+        return area_query.order_by(
             GeographyPolygons.name,
             GeographyPolygons.id,
         ).all()
 
+    @staticmethod
+    def get_areas_with_children(version_id):
+        version_ids = AreasDAO.get_version_ids(version_id)
+        if not version_ids:
+            return []
+
+        areas = GeographyPolygons.query.filter(
+            GeographyPolygons.geography_version_id.in_(version_ids),
+            AreasDAO._area_has_children(),
+        ).order_by(
+            GeographyPolygons.name,
+            GeographyPolygons.id,
+        )
+
         unique_areas = {}
         for area in areas:
             unique_areas.setdefault(area.name, area)
-
         return list(unique_areas.values())
 
     @staticmethod
+    def get_area_ids_with_children(version_id, area_ids):
+        if not area_ids:
+            return set()
+
+        version_ids = AreasDAO.get_version_ids(version_id)
+        if not version_ids:
+            return set()
+
+        child_parent_ids = (
+            db.session.query(GeographyPolygons.parent_geography_id)
+            .filter(
+                GeographyPolygons.geography_version_id.in_(version_ids),
+                GeographyPolygons.parent_geography_id.in_(area_ids),
+            )
+            .distinct()
+        )
+        return {parent_id for (parent_id,) in child_parent_ids}
+
+    @staticmethod
     def get_latest_versions_for_local_authorities():
-        """Returns the latest versions for local authority routes"""
+        """Returns the latest version for local authorities"""
         return AreasDAO.get_version_ids("local_authorities")
 
     @staticmethod
     def get_areas_by_ids(area_ids, version_id=None):
         """Returns the area for the specified area IDs (uuids) and version_id"""
 
-        # If the geography type route is either one of those that we combine for 'local_authorities',
-        # and `is_selectable` is True then we can deduce it's an electoral ward and set the type for this accordingly,
-        # so that in Admin application, the electoral ward descriptor displays the ward alongside parent in it's name
+        has_children = AreasDAO._area_has_children()
         geography_type_route = case(
             (
                 and_(
-                    GeographyType.route.in_(AreasDAO.LOCAL_AUTHORITY_ROUTES),
+                    GeographyType.route == "local_authorities",
+                    GeographyPolygons.is_selectable.is_(True),
+                    ~has_children,
+                ),
+                "wards",
+            ),
+            (
+                and_(
+                    GeographyType.route.in_(AreasDAO.LEGACY_LOCAL_AUTHORITY_ROUTES),
                     GeographyPolygons.is_selectable.is_(True),
                 ),
                 "wards",
@@ -326,7 +363,7 @@ class AreasDAO:
         ]
 
     @staticmethod
-    def get_areas_by_names(area_names, type_route=None):
+    def get_areas_by_names(area_names, type_route=None, exclude_leaf_areas=False):
         area_query = GeographyPolygons.query
 
         if type_route:
@@ -337,8 +374,9 @@ class AreasDAO:
             area_query = area_query.filter(
                 GeographyPolygons.geography_version_id.in_(version_ids),
             )
-            if len(version_ids) > 1:
-                area_query = area_query.filter(GeographyPolygons.is_selectable.is_(False))
+
+        if exclude_leaf_areas:
+            area_query = area_query.filter(AreasDAO._area_has_children())
 
         return area_query.filter(
             GeographyPolygons.name.in_(area_names),
@@ -472,8 +510,8 @@ class AreasDAO:
         if not parent_type_version_ids:
             return None
 
-        # Finds the parent area (that belongs to specified geography type) that overlaps the given child
-        # geometry the most, calculating intersection areas in metres
+        # Find the lowest local-authority level that overlaps the geometry, excluding
+        # counties whose children are themselves non-leaf areas and excluding wards.
         sql = text("""
             WITH child AS (
                 SELECT ST_GeomFromText(:area_wkt, 4326) AS geometry
@@ -483,7 +521,21 @@ class AreasDAO:
             CROSS JOIN child
             WHERE parent.geography_version_id IN :parent_type_version_ids
               AND ST_Intersects(child.geometry, parent.geometry)
-              AND parent.parent_geography_id IS NULL
+              AND EXISTS (
+                  SELECT 1
+                  FROM geography_polygons AS child_area
+                  WHERE child_area.parent_geography_id = parent.id
+                    AND child_area.geography_version_id = parent.geography_version_id
+              )
+              AND NOT EXISTS (
+                  SELECT 1
+                  FROM geography_polygons AS child_area
+                  JOIN geography_polygons AS grandchild_area
+                    ON grandchild_area.parent_geography_id = child_area.id
+                   AND grandchild_area.geography_version_id = child_area.geography_version_id
+                  WHERE child_area.parent_geography_id = parent.id
+                    AND child_area.geography_version_id = parent.geography_version_id
+              )
             ORDER BY ST_Area(
                 ST_Transform(
                     ST_Intersection(child.geometry, parent.geometry),

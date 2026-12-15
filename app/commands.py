@@ -395,15 +395,12 @@ def add_areas():
             "name_singular": "fire region",
             "sub_geography_types": ["fire_regions"],
         },
-        "counties_and_unitary_authorities": {
-            "display_name": "Counties and Unitary Authorities",
-            "name_singular": "county or unitary authority",
+        "local_authorities": {
+            "display_name": "Local Authorities",
+            "name_singular": "local authority",
+            "source_area": "counties_and_unitary_authorities",
             "sub_geography_types": ["local_authority_districts", "wards"],
-        },
-        "local_authority_districts": {
-            "display_name": "Local Authority districts",
-            "name_singular": "local authority district",
-            "sub_geography_types": ["wards"],
+            "all_levels_selectable": True,
         },
         "postcodes": {
             "display_name": "Postcode areas",
@@ -431,6 +428,7 @@ def add_areas():
     for area in AREAS:
         try:
             parent_areas = {}
+            source_area = AREAS[area].get("source_area", area)
 
             print(f"Adding {area} geography type")
             geography_type = AreasDAO.add_geography_type_if_not_already_stored(
@@ -439,7 +437,7 @@ def add_areas():
 
             print(f"Adding {area} geography version ({VERSION})")
             geography_version = AreasDAO.add_geography_version(
-                geography_type.id, VERSION, f"s3://{AREAS_SOURCE_BUCKET}/{VERSION}/{area}.csv"
+                geography_type.id, VERSION, f"s3://{AREAS_SOURCE_BUCKET}/{VERSION}/{source_area}.csv"
             )
 
             # AreasDAO.add_geography_version() returns None if the version already exists.
@@ -449,10 +447,10 @@ def add_areas():
 
             else:
                 print(f"Adding {area} geography polygons")
-                data = get_source_data(f"{VERSION}/{area}.csv", AREAS_SOURCE_BUCKET, s3)
+                data = get_source_data(f"{VERSION}/{source_area}.csv", AREAS_SOURCE_BUCKET, s3)
 
-                # If area doesn't have subareas, it's areas are `is_selectable` as they are the leaf nodes
-                if not AREAS[area]["sub_geography_types"]:
+                # Areas are selectable by default when they have no subareas.
+                if AREAS[area].get("all_levels_selectable") or not AREAS[area]["sub_geography_types"]:
                     is_selectable = True
                 else:
                     is_selectable = False
@@ -470,7 +468,10 @@ def add_areas():
                     for source_area in AREAS[area]["sub_geography_types"]:
                         is_selectable = False
                         # if sub area is final subarea AKA leaf nodes -> set is_selectable to True
-                        if AREAS[area]["sub_geography_types"][-1] == source_area:
+                        if (
+                            AREAS[area].get("all_levels_selectable")
+                            or AREAS[area]["sub_geography_types"][-1] == source_area
+                        ):
                             is_selectable = True
 
                         data = get_source_data(f"{VERSION}/{source_area}.csv", AREAS_SOURCE_BUCKET, s3)
@@ -486,3 +487,10 @@ def add_areas():
         except Exception as e:
             db.session.rollback()
             raise click.ClickException(f"Unable to add {area} areas data: {e}") from e
+
+    try:
+        AreasDAO.deactivate_geography_versions_for_routes(AreasDAO.LEGACY_LOCAL_AUTHORITY_ROUTES)
+        db.session.commit()
+    except Exception as e:
+        db.session.rollback()
+        raise click.ClickException(f"Unable to deactivate legacy local authority areas: {e}") from e

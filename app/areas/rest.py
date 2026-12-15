@@ -86,10 +86,27 @@ def get_areas_by_ids(service_id, message_id, message_type):
 def get_areas_by_version_id(version_id, parent_id=None):
     """Returns all areas for a specified geography version ID, and filtered by parent_id if provided"""
     data = AreasDAO.get_areas(version_id, parent_id)
+    return jsonify({"data": _serialize_areas(data, version_id)})
+
+
+@areas_blueprint.route("/geography-types/<version_id>/areas-with-children", methods=["GET"])
+def get_areas_with_children_by_version_id(version_id):
+    """Returns the non-leaf areas for a specified geography version ID"""
+    data = AreasDAO.get_areas_with_children(version_id)
+    return jsonify({"data": _serialize_areas(data, version_id)})
+
+
+def _serialize_areas(data, version_id):
+    area_ids_with_children = AreasDAO.get_area_ids_with_children(version_id, [area.id for area in data])
     areas = []
     for area in data:
-        areas.append(area.serialize())
-    return jsonify({"data": areas})
+        areas.append(
+            {
+                **area.serialize(),
+                "has_children": area.id in area_ids_with_children,
+            }
+        )
+    return areas
 
 
 @areas_blueprint.route("/get-local-authorities-by-names", methods=["POST"])
@@ -103,7 +120,7 @@ def get_local_authorities_areas_by_names():
     if error_response := validate_bulk_area_input(area_names):
         return jsonify({"message": error_response}), 400
 
-    areas = AreasDAO.get_areas_by_names(area_names, "local_authorities")
+    areas = AreasDAO.get_areas_by_names(area_names, "local_authorities", exclude_leaf_areas=True)
     found_by_name = {area.name: area.id for area in areas}
 
     # Returns 400 error for a missing name - error to then be
@@ -151,30 +168,16 @@ def get_geography_types():
     results = AreasDAO.get_geography_types()
     geography_types = []
 
-    # Combine county and unitary authorities and local authority
-    # districts into "local authorities" type
     for version_id, geography_type in results:
-        if geography_type.route not in AreasDAO.LOCAL_AUTHORITY_ROUTES:
-            geography_types.append(
-                {
-                    "id": str(geography_type.id),
-                    "name": geography_type.name,
-                    "name_singular": geography_type.name_singular,
-                    "route": geography_type.route,
-                    "version_id": version_id,
-                }
-            )
-
-    # Adds local authorities type
-    geography_types.append(
-        {
-            "id": str(uuid.uuid4()),
-            "name": "Local Authorities",
-            "name_singular": "local authority",
-            "route": "local_authorities",
-            "version_id": "local_authorities",
-        }
-    )
+        geography_types.append(
+            {
+                "id": str(geography_type.id),
+                "name": geography_type.name,
+                "name_singular": geography_type.name_singular,
+                "route": geography_type.route,
+                "version_id": version_id,
+            }
+        )
     # Adds coordinates type for display on libraries page in Admin application
     geography_types.append(
         {
