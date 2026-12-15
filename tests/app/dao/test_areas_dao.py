@@ -274,18 +274,21 @@ def test_get_areas_by_ids_returns_expected_areas_for_ids(notify_db_session):
     assert {item["area"] for item in result} == {area1, area2}
 
 
-def test_get_areas_by_ids_filters_by_version_id(notify_db_session):
+def test_get_areas_by_ids_resolves_areas_across_versions(notify_db_session):
     area1 = create_area_with_type_and_version(notify_db_session)
+    other_type = create_geography_type(
+        notify_db_session,
+        name="Other Test Areas",
+        route="other_test_route",
+    )
+    other_version = create_geography_version(notify_db_session, geography_type_id=other_type.id)
     area2 = create_area(
         notify_db_session,
-        geography_version_id=area1.geography_version_id,
+        geography_version_id=other_version.id,
         name="Second area",
     )
 
-    result = AreasDAO.get_areas_by_ids(
-        [area1.id, area2.id],
-        version_id=area1.geography_version_id,
-    )
+    result = AreasDAO.get_areas_by_ids([area1.id, area2.id])
 
     assert result == [
         {
@@ -294,7 +297,7 @@ def test_get_areas_by_ids_filters_by_version_id(notify_db_session):
         },
         {
             "area": area2,
-            "geography_type_name": "test_route",
+            "geography_type_name": "other_test_route",
         },
     ]
 
@@ -310,10 +313,7 @@ def test_get_areas_by_ids_returns_areas_with_ward_type(notify_db_session):
         is_selectable=True,
     )
 
-    result = AreasDAO.get_areas_by_ids(
-        [local_authority.id, ward.id],
-        version_id=local_authority.geography_version_id,
-    )
+    result = AreasDAO.get_areas_by_ids([local_authority.id, ward.id])
 
     assert {item["area"].id: item["geography_type_name"] for item in result} == {
         local_authority.id: "local_authorities",
@@ -334,14 +334,8 @@ def test_get_areas_by_ids_preserves_legacy_ward_type_for_historic_areas(notify_d
     assert result[0]["geography_type_name"] == "wards"
 
 
-def test_get_areas_by_ids_returns_empty_list_for_local_authorities_without_versions(notify_db_session):
-    assert (
-        AreasDAO.get_areas_by_ids(
-            [uuid.uuid4()],
-            version_id="local_authorities",
-        )
-        == []
-    )
+def test_get_areas_by_ids_returns_empty_list_for_unknown_ids(notify_db_session):
+    assert AreasDAO.get_areas_by_ids([uuid.uuid4()]) == []
 
 
 def test_get_areas_by_names_returns_areas_with_matching_names(notify_db_session):
