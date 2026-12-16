@@ -444,7 +444,6 @@ def add_areas():
             # Skip polygon insert so we don't import the same geography twice.
             if geography_version is None:
                 print(f"{area} geography version ({VERSION}) already exists, skipping polygon import")
-
             else:
                 print(f"Adding {area} geography polygons")
                 data = get_source_data(f"{VERSION}/{source_area}.csv", AREAS_SOURCE_BUCKET, s3)
@@ -462,6 +461,7 @@ def add_areas():
                     parent_areas,
                     sub_area=False,
                     is_selectable=is_selectable,
+                    area_type=source_area,
                 )
 
                 if AREAS[area]["sub_geography_types"]:
@@ -482,6 +482,7 @@ def add_areas():
                             parent_areas,
                             sub_area=True,
                             is_selectable=is_selectable,
+                            area_type=source_area,
                         )
                 db.session.commit()
         except Exception as e:
@@ -489,7 +490,9 @@ def add_areas():
             raise click.ClickException(f"Unable to add {area} areas data: {e}") from e
 
     try:
-        AreasDAO.deactivate_geography_versions_for_routes(AreasDAO.LEGACY_LOCAL_AUTHORITY_ROUTES)
+        AreasDAO.deactivate_geography_versions_for_routes(
+            ("counties_and_unitary_authorities", "local_authority_districts")
+        )
         db.session.commit()
     except Exception as e:
         db.session.rollback()

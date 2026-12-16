@@ -2,7 +2,7 @@ import uuid
 
 import pandas as pd
 from geoalchemy2 import WKTElement
-from sqlalchemy import Integer, and_, bindparam, case, func, insert, text
+from sqlalchemy import Integer, bindparam, func, insert, text
 from sqlalchemy.orm import aliased
 
 from app import db
@@ -12,11 +12,6 @@ from app.models import GeographyPolygons, GeographyType, GeographyVersion
 class AreasDAO:
     """Data access object for querying and manipulating geographic areas,
     using GeographyPolygons, GeographyType and GeographyVersion models"""
-
-    LEGACY_LOCAL_AUTHORITY_ROUTES = (
-        "counties_and_unitary_authorities",
-        "local_authority_districts",
-    )
 
     # -------------------------------------
     # The following methods are for inserting data into database, with add-areas command
@@ -60,7 +55,7 @@ class AreasDAO:
         ).update({"state": "inactive"}, synchronize_session=False)
 
     @staticmethod
-    def add_geography_polygons(rows, geography_version_id, parent_areas, sub_area, is_selectable):
+    def add_geography_polygons(rows, geography_version_id, parent_areas, sub_area, is_selectable, area_type=None):
         """Bulk insert a dataframe chunk using SQLAlchemy's insert to GeographyPolygons"""
         parent_id = None
         if rows.empty:
@@ -90,6 +85,7 @@ class AreasDAO:
                     "parent_geography_id": parent_id if sub_area else None,
                     "geography_version_id": geography_version_id,
                     "is_selectable": is_selectable,
+                    "area_type": area_type,
                 }
             )
         db.session.execute(insert(GeographyPolygons), geography_polygons_list)
@@ -308,30 +304,10 @@ class AreasDAO:
     def get_areas_by_ids(area_ids):
         """Returns areas for the specified IDs (UUIDs)."""
 
-        has_children = AreasDAO._area_has_children()
-        geography_type_route = case(
-            (
-                and_(
-                    GeographyType.route == "local_authorities",
-                    GeographyPolygons.is_selectable.is_(True),
-                    ~has_children,
-                ),
-                "wards",
-            ),
-            (
-                and_(
-                    GeographyType.route.in_(AreasDAO.LEGACY_LOCAL_AUTHORITY_ROUTES),
-                    GeographyPolygons.is_selectable.is_(True),
-                ),
-                "wards",
-            ),
-            else_=GeographyType.route,
-        )
-
         area_query = (
             db.session.query(
                 GeographyPolygons,
-                geography_type_route.label("geography_type_name"),
+                func.coalesce(GeographyPolygons.area_type, GeographyType.route).label("geography_type_name"),
             )
             .join(
                 GeographyVersion,

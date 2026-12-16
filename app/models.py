@@ -1595,6 +1595,7 @@ class GeographyPolygons(db.Model):
     )
     # Stores whether this area can be selected in the Admin application.
     is_selectable = db.Column(db.Boolean, nullable=False, default=False)
+    area_type = db.Column(db.String, nullable=True)
 
     geography_version = db.relationship("GeographyVersion", back_populates="polygons")
 
