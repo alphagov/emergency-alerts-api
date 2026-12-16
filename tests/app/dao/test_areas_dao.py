@@ -302,26 +302,48 @@ def test_get_areas_by_ids_resolves_areas_across_versions(notify_db_session):
     ]
 
 
-def test_get_areas_by_ids_returns_areas_with_ward_type(notify_db_session):
+def test_get_areas_by_ids_returns_imported_area_types(notify_db_session):
     geography_type = AreasDAO.add_geography_type_if_not_already_stored("Test Name", "local_authorities", "test area")
     version = AreasDAO.add_geography_version(geography_type.id, "1.0.0", "test_areas.csv")
-    local_authority = create_area(notify_db_session, geography_version_id=version.id, is_selectable=True)
+    local_authority = create_area(
+        notify_db_session,
+        geography_version_id=version.id,
+        is_selectable=True,
+        area_type="counties_and_unitary_authorities",
+    )
     ward = create_area(
         notify_db_session,
         geography_version_id=version.id,
         parent_geography_id=str(local_authority.id),
         is_selectable=True,
+        area_type="wards",
     )
 
     result = AreasDAO.get_areas_by_ids([local_authority.id, ward.id])
 
     assert {item["area"].id: item["geography_type_name"] for item in result} == {
-        local_authority.id: "local_authorities",
+        local_authority.id: "counties_and_unitary_authorities",
         ward.id: "wards",
     }
 
 
-def test_get_areas_by_ids_preserves_legacy_ward_type_for_historic_areas(notify_db_session):
+def test_get_areas_by_ids_returns_imported_type_for_selectable_leaf_district(notify_db_session):
+    geography_type = AreasDAO.add_geography_type_if_not_already_stored("Test Name", "local_authorities", "test area")
+    version = AreasDAO.add_geography_version(geography_type.id, "1.0.0", "test_areas.csv")
+    district = create_area(
+        notify_db_session,
+        geography_version_id=version.id,
+        is_selectable=True,
+        area_type="local_authority_districts",
+    )
+
+    result = AreasDAO.get_areas_by_ids([district.id])
+
+    assert result[0]["area"] == district
+    assert result[0]["geography_type_name"] == "local_authority_districts"
+
+
+def test_get_areas_by_ids_does_not_infer_ward_type_from_legacy_route(notify_db_session):
     geography_type = AreasDAO.add_geography_type_if_not_already_stored(
         "Legacy Local Authority Districts", "local_authority_districts", "local authority district"
     )
@@ -331,7 +353,7 @@ def test_get_areas_by_ids_preserves_legacy_ward_type_for_historic_areas(notify_d
     result = AreasDAO.get_areas_by_ids([ward.id])
 
     assert result[0]["area"] == ward
-    assert result[0]["geography_type_name"] == "wards"
+    assert result[0]["geography_type_name"] == "local_authority_districts"
 
 
 def test_get_areas_by_ids_returns_empty_list_for_unknown_ids(notify_db_session):

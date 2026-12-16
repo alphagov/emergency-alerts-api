@@ -23,13 +23,14 @@ def test_split_into_chunks_and_insert_into_db_adds_data_as_expected(notify_db_se
         "geographic_id,name,geometry,parent_geography_id\n" 'test-area,Test area,"POLYGON ((0 0, 1 0, 1 1, 0 0))",\n'
     )
     parent_areas = {}
-    split_into_chunks_and_insert_into_db("test", version.id, csv_data, parent_areas)
+    split_into_chunks_and_insert_into_db("test", version.id, csv_data, parent_areas, area_type="test")
 
     geography_polygons = GeographyPolygons.query.all()
     assert len(geography_polygons) == 1
     assert geography_polygons[0].geographic_id == "test-area"
     assert geography_polygons[0].name == "Test area"
     assert geography_polygons[0].geography_version_id == version.id
+    assert geography_polygons[0].area_type == "test"
 
 
 def test_wkt_geometry_to_alert_polygons(notify_db_session):

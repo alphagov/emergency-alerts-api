@@ -10,7 +10,6 @@ from app.commands import (
     audit_broadcast_areas,
     local_dev_broadcast_permissions,
 )
-from app.dao.areas_dao import AreasDAO
 from app.dao.services_dao import dao_add_user_to_service
 from app.models import (
     BROADCAST_TYPE,
@@ -124,7 +123,7 @@ def test_add_areas(notify_api, notify_db_session):
 
     legacy_versions = []
     legacy_areas = []
-    for route in AreasDAO.LEGACY_LOCAL_AUTHORITY_ROUTES:
+    for route in ("counties_and_unitary_authorities", "local_authority_districts"):
         geography_type = GeographyType(name=f"Legacy {route}", route=route, name_singular=route)
         notify_db_session.add(geography_type)
         notify_db_session.flush()
@@ -201,6 +200,11 @@ def test_add_areas(notify_api, notify_db_session):
     assert local_authority_areas["county-ward"].parent_geography_id == local_authority_areas["county"].id
     assert local_authority_areas["district-ward"].parent_geography_id == local_authority_areas["district"].id
     assert all(area.is_selectable for area in local_authority_areas.values())
+    assert local_authority_areas["county"].area_type == "counties_and_unitary_authorities"
+    assert local_authority_areas["unitary"].area_type == "counties_and_unitary_authorities"
+    assert local_authority_areas["district"].area_type == "local_authority_districts"
+    assert local_authority_areas["county-ward"].area_type == "wards"
+    assert local_authority_areas["district-ward"].area_type == "wards"
     assert all(version.state == "inactive" for version in legacy_versions)
     assert all(GeographyPolygons.query.get(area.id) for area in legacy_areas)
 
@@ -268,7 +272,5 @@ def test_add_areas_skips_polygon_import_when_version_exists(
         result = notify_api.test_cli_runner().invoke(add_areas)
 
     assert result.exit_code == 0
-
     mock_get_source_data.assert_not_called()
-
     assert "countries geography version (1.0.0) already exists, skipping polygon import" in result.output

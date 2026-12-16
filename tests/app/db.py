@@ -585,6 +585,7 @@ def create_area(
     geometry=None,
     parent_geography_id=None,
     is_selectable=False,
+    area_type=None,
 ):
     if not geometry:
         geometry = (
@@ -602,6 +603,7 @@ def create_area(
         parent_geography_id=parent_geography_id,
         geography_version_id=geography_version_id,
         is_selectable=is_selectable,
+        area_type=area_type,
     )
     notify_db_session.add(test_area)
     notify_db_session.commit()
