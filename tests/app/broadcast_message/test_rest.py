@@ -1010,7 +1010,7 @@ def test_generate_s3_keys_from_list_of_id_timestamp_tuples():
 )
 def test_send_alert_summary_email_wkt(admin_request, sample_broadcast_service, mocker, wkt_value):
     mocker.patch(
-        "app.broadcast_message.utils._geojson_to_miniscale_jpeg",
+        "app.broadcast_message.utils._wkt_to_map_jpeg",
         return_value=b"jpegbytes",
     )
     t = create_template(sample_broadcast_service, BROADCAST_TYPE)
