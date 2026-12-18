@@ -25,6 +25,7 @@ from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
 
 import boto3
+from botocore.config import Config
 from PIL import Image
 
 POINTER = "email-map/current.json"
@@ -63,7 +64,9 @@ class MapData:
     def s3(self):
         with self._lock:
             if self._s3 is None:
-                self._s3 = boto3.client("s3")
+                # As many connections kept open as tiles fetched at once: with fewer (boto3
+                # keeps 10), each fetch over that opens a new connection and throws it away
+                self._s3 = boto3.client("s3", config=Config(max_pool_connections=FETCH_THREADS))
             return self._s3
 
     def get(self, key):

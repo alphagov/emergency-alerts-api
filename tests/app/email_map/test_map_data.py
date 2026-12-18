@@ -1,7 +1,13 @@
 import pytest
 from botocore.exceptions import ClientError
 
-from app.email_map.map_data import LOOKS, POINTER_TTL, Tiles
+from app.email_map.map_data import (
+    FETCH_THREADS,
+    LOOKS,
+    POINTER_TTL,
+    MapData,
+    Tiles,
+)
 from tests.app.email_map.conftest import LAND, TILE_COLOUR
 
 
@@ -94,3 +100,7 @@ def test_names_of_a_kind_the_api_cant_draw_are_an_error(map_bucket):
     map_bucket.release(items=["city", "castle"], names={9: [["York", 1, 2, 0]]})
     with pytest.raises(ValueError, match="castle"):
         map_bucket.data().release().names(9)
+
+
+def test_the_s3_client_keeps_a_connection_open_for_each_tile_fetched_at_once(map_bucket):
+    assert MapData("test-map-bucket").s3.meta.config.max_pool_connections == FETCH_THREADS
