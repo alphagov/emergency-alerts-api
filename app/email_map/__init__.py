@@ -15,8 +15,8 @@ _lock = threading.Lock()
 
 
 def map_data(bucket):
-    """The MapData for a bucket, shared by every request in this process, so the manifest
-    and names lists are read once."""
+    """The MapData shared by every request in this process - the manifest and names
+    lists are read from the bucket once."""
     with _lock:
         if bucket not in _map_data:
             _map_data[bucket] = MapData(bucket)

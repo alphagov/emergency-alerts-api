@@ -1,21 +1,16 @@
-"""Reading the email map's data from S3: map tiles and place names, built twice a year by
+"""Reads the email map's data from S3: map tiles and place names, built twice a year by
 emergency-alerts-tooling's python-utils/email-map-build (its README describes the files).
 
 The map bucket holds one folder per release, and a pointer naming the one in use:
 
-    email-map/current.json                 {"release": "2026-12"}
+    email-map/current.json                 {"release": "2026-12"}  (this is the version "pointer")
     email-map/<release>/manifest.json      what was built: zooms, coverage, tile ranges...
     email-map/<release>/tiles/<z>/<x>/<y>.png
     email-map/<release>/names/<z>.json     each zoom's place names, most important first
 
-A new release goes live by uploading its folder, then changing current.json. The pointer
-is read again every POINTER_TTL seconds, so every API process moves to the new release
-within that time. Keep the old release's folder until then.
-
-The API may read the bucket but not list it, so a tile that isn't there fails as "access
-denied", which can't be told apart from a fault. So the build makes every tile in a
-rectangle at each zoom, and the manifest gives each zoom's rectangle: a tile inside it is
-fetched, and a failure is an error; a tile outside it is plain land, and isn't fetched.
+A new release goes live by uploading its folder, then changing current.json. Keep the
+old release's folder until every API process reads the new current.json file (which
+happens every POINTER_TTL seconds).
 """
 
 import json
