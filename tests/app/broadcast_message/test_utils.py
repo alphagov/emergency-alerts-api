@@ -6,6 +6,7 @@ from app.broadcast_message.utils import (
     _build_alert_summary_email_attachments,
     _build_alert_summary_email_bodies,
     _create_p1_zendesk_alert,
+    _wkt_to_map_jpeg,
     update_broadcast_message_status,
 )
 from app.errors import InvalidRequest
@@ -573,3 +574,39 @@ def test_build_alert_summary_email_bodies(
 
     assert html_body == "<html>Hello</html>"
     assert text_body == "line1\r\nline2\r\n"
+
+
+WKT = "POLYGON ((-0.14 51.515, -0.14 51.495, -0.1 51.495, -0.1 51.515, -0.14 51.515))"
+
+
+def test_wkt_to_map_jpeg_draws_the_map_from_the_map_bucket(notify_api, mocker):
+    map_jpeg = mocker.patch("app.broadcast_message.utils.map_jpeg", return_value=(b"jpeg", {"zoom": 12}))
+    info = mocker.patch.object(notify_api.logger, "info")
+    with set_config(notify_api, "MINISCALE_MAP_S3_BUCKET_NAME", "map-bucket"):
+        assert _wkt_to_map_jpeg(WKT) == b"jpeg"
+    map_jpeg.assert_called_once_with(WKT, "map-bucket")
+    assert "'zoom': 12" in info.call_args.args[0] and "'seconds'" in info.call_args.args[0]
+
+
+@pytest.mark.parametrize("wkt", [None, ""])
+def test_wkt_to_map_jpeg_draws_no_map_without_areas(notify_api, mocker, wkt):
+    map_jpeg = mocker.patch("app.broadcast_message.utils.map_jpeg")
+    assert _wkt_to_map_jpeg(wkt) is None
+    map_jpeg.assert_not_called()
+
+
+def test_wkt_to_map_jpeg_draws_no_map_without_a_bucket(notify_api, mocker):
+    map_jpeg = mocker.patch("app.broadcast_message.utils.map_jpeg")
+    error = mocker.patch.object(notify_api.logger, "error")
+    with set_config(notify_api, "MINISCALE_MAP_S3_BUCKET_NAME", None):
+        assert _wkt_to_map_jpeg(WKT) is None
+    map_jpeg.assert_not_called()
+    error.assert_called_once_with("MINISCALE_MAP_S3_BUCKET_NAME not set in config")
+
+
+def test_wkt_to_map_jpeg_logs_and_draws_no_map_if_drawing_fails(notify_api, mocker):
+    mocker.patch("app.broadcast_message.utils.map_jpeg", side_effect=RuntimeError("no tiles"))
+    exception = mocker.patch.object(notify_api.logger, "exception")
+    with set_config(notify_api, "MINISCALE_MAP_S3_BUCKET_NAME", "map-bucket"):
+        assert _wkt_to_map_jpeg(WKT) is None
+    exception.assert_called_once_with("Couldn't draw the map for the alert summary email")
