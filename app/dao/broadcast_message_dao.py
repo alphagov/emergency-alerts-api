@@ -133,6 +133,7 @@ def dao_get_broadcast_messages_for_service_with_user(service_id):
         .order_by(
             status_order,
             asc(BroadcastMessage.reference),
+            asc(BroadcastMessage.created_at),
         )
         .all()
     )
