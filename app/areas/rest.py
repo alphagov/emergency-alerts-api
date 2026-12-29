@@ -617,7 +617,18 @@ def remove_area(service_id, message_id, message_type):
     existing_names = message_areas.get("names") or []
 
     if area_id_to_remove not in existing_ids:
-        return jsonify(message.serialize()), 200
+        # This may be a legacy area, look up geographic_id and see if that exists in the list
+        area_lookup = AreasDAO.get_area(area_id_to_remove)
+        if area_lookup:
+            geographic_id_to_remove = area_lookup["area"].geographic_id
+            for existing_id in existing_ids:
+                if geographic_id_to_remove in existing_id:
+                    area_id_to_remove = existing_id
+                    break
+
+        # Still not found, return a 404
+        if area_id_to_remove not in existing_ids:
+            return jsonify({"message": "Area not found"}), 404
 
     # Excludes the area to be removed from the message area IDs and the corresponding name from area names
     remaining_ids = [area_id for area_id in existing_ids if area_id != area_id_to_remove]
