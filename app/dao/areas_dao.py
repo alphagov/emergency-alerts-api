@@ -22,7 +22,7 @@ class AreasDAO:
     # The following methods are for inserting data into database, with add-areas command
 
     @staticmethod
-    def add_geography_type_if_not_already_stored(name, route, name_singular, display_order):
+    def add_geography_type_if_not_already_stored(name, route, name_singular, display_order=None):
         # Check that type isn't already stored
         geography_type = GeographyType.query.filter_by(name=name).one_or_none()
         if not geography_type:
