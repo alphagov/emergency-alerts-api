@@ -595,6 +595,7 @@ def add_areas():
                 area_config["display_name"],
                 area,
                 area_config["name_singular"],
+                area_config["display_order"],
             )
 
             # Create or update geography type labels.
