@@ -163,6 +163,39 @@ def test_add_areas(notify_api, notify_db_session):
     countries_type = GeographyType.query.filter_by(route="countries").one()
     assert countries_type.name == "Countries"
 
+    local_authorities_type = GeographyType.query.filter_by(route="local_authorities").one()
+    local_authority_labels = {label.fieldname: label.fieldvalue for label in local_authorities_type.labels}
+    assert {
+        "bulk_add_page_title": "Enter local authorities as a list",
+        "bulk_add_button_text": "Add local authorities",
+        "bulk_add_hint_emphasis": "Enter your list of local authorities as a list into the text box.",
+        "bulk_add_hint_1": "You can have up to 25 local authorities as a list in one emergency alert.",
+        "bulk_add_hint_2": "Your list of local authorities can be entered as one per new line.",
+        "bulk_add_duplicate_summary": "All local authorities must be unique",
+        "bulk_add_duplicate_area": "{area} appears in the list more than once",
+        "bulk_add_missing_summary": "Enter at least 1 local authority",
+        "bulk_add_required_field": "This field is required",
+        "bulk_add_limit": "Maximum of 25 local authorities allowed as a list in one emergency alert",
+        "bulk_add_not_found_summary": "Local authority not found",
+        "bulk_add_not_found_area": "Local authority '{area}' not found",
+    }.items() <= local_authority_labels.items()
+
+    flood_warning_type = GeographyType.query.filter_by(route="flood_warning_areas").one()
+    flood_warning_labels = {label.fieldname: label.fieldvalue for label in flood_warning_type.labels}
+    assert {
+        "bulk_add_page_title": "Enter Flood Warning Target Areas (TA) as a list",
+        "bulk_add_button_text": "Add areas",
+        "bulk_add_hint_1": "Emergency alerts can be sent to up to 25 target areas.",
+        "bulk_add_hint_2": "Separate each TA code with a comma or write them on separate lines.",
+        "bulk_add_duplicate_summary": "All Flood Warning TA codes must be unique",
+        "bulk_add_duplicate_area": ("Flood Warning TA code '{area}' currently appears in the list more than once"),
+        "bulk_add_missing_summary": "Enter at least 1 Flood Warning TA code",
+        "bulk_add_required_field": "This field is required",
+        "bulk_add_limit": "Maximum of 25 TA codes in an emergency alert",
+        "bulk_add_not_found_summary": "Flood Warning TA code not found",
+        "bulk_add_not_found_area": "Flood Warning TA code '{area}' not found",
+    }.items() <= flood_warning_labels.items()
+
     geography_version = GeographyVersion.query.filter_by(
         geography_type_id=countries_type.id,
         version="1.0.0",
@@ -186,7 +219,6 @@ def test_add_areas(notify_api, notify_db_session):
     assert to_shape(polygons_by_name["Countries"].geometry).wkt == "POLYGON ((0 0, 10 0, 10 10, 0 0))"
     assert to_shape(polygons_by_name["Test area"].geometry).wkt == "POLYGON ((0 0, 1 0, 1 1, 0 0))"
 
-    local_authorities_type = GeographyType.query.filter_by(route="local_authorities").one()
     local_authorities_version = GeographyVersion.query.filter_by(
         geography_type_id=local_authorities_type.id,
         version="1.0.0",
