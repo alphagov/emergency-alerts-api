@@ -3,6 +3,7 @@ import itertools
 import os
 import uuid
 
+import boto3
 import click
 import flask
 from flask import current_app, json
@@ -10,6 +11,8 @@ from jsonschema import Draft7Validator
 from sqlalchemy.exc import IntegrityError
 
 from app import db
+from app.areas.import_utils import split_into_chunks_and_insert_into_db
+from app.dao.areas_dao import AreasDAO
 from app.dao.broadcast_message_dao import (
     dao_get_all_broadcast_messages,
     dao_get_live_broadcast_message_areas,
@@ -33,6 +36,7 @@ from app.dao.users_dao import delete_model_user, delete_user_verify_codes
 from app.models import Domain, Organisation, Permission, Service, User
 from app.schema_validation.definitions import live_broadcast_areas
 from app.utils import is_public_environment
+from scripts.adding_area_data.utils import get_source_data
 
 
 @click.group(name="command", help="Additional commands")
@@ -370,3 +374,319 @@ def audit_broadcast_areas():
             print(f"    {path}: {error.message[:200]}")
 
     print(f"Checked {checked} live alerts: {failed} failed, {failed_and_published} of them published to gov.uk/alerts")
+
+
+@notify_command(name="add-areas")
+def add_areas():
+    s3 = boto3.client("s3")
+    VERSION = "1.0.0"
+    AREAS_SOURCE_BUCKET = os.environ.get("AREAS_SOURCE_BUCKET_NAME")
+
+    if not AREAS_SOURCE_BUCKET:
+        raise click.ClickException("AREAS_SOURCE_BUCKET_NAME is not set")
+
+    AREAS = {
+        "countries": {
+            "display_name": "Countries",
+            "name_singular": "country",
+            "sub_geography_types": [],
+            "display_order": 1,
+        },
+        "fire_region_parent_areas": {
+            "display_name": "Fire Regions",
+            "name_singular": "fire region",
+            "sub_geography_types": ["fire_regions"],
+            "display_order": 7,
+        },
+        "local_authorities": {
+            "display_name": "Local Authorities",
+            "name_singular": "local authority",
+            "source_area": "counties_and_unitary_authorities",
+            "sub_geography_types": ["local_authority_districts", "wards"],
+            "all_levels_selectable": True,
+            "display_order": 2,
+            "labels": [
+                {
+                    "fieldname": "bulk_add_page_title",
+                    "fieldvalue": "Enter local authorities as a list",
+                    "level": 0,
+                },
+                {
+                    "fieldname": "bulk_add_button_text",
+                    "fieldvalue": "Add local authorities",
+                    "level": 0,
+                },
+                {
+                    "fieldname": "bulk_add_hint_emphasis",
+                    "fieldvalue": "Enter your list of local authorities as a list into the text box.",
+                    "level": 0,
+                },
+                {
+                    "fieldname": "bulk_add_hint_1",
+                    "fieldvalue": "You can have up to 25 local authorities as a list in one emergency alert.",
+                    "level": 0,
+                },
+                {
+                    "fieldname": "bulk_add_hint_2",
+                    "fieldvalue": "Your list of local authorities can be entered as one per new line.",
+                    "level": 0,
+                },
+                {
+                    "fieldname": "bulk_add_duplicate_summary",
+                    "fieldvalue": "All local authorities must be unique",
+                    "level": 0,
+                },
+                {
+                    "fieldname": "bulk_add_duplicate_area",
+                    "fieldvalue": "{area} appears in the list more than once",
+                    "level": 0,
+                },
+                {
+                    "fieldname": "bulk_add_missing_summary",
+                    "fieldvalue": "Enter at least 1 local authority",
+                    "level": 0,
+                },
+                {
+                    "fieldname": "bulk_add_required_field",
+                    "fieldvalue": "This field is required",
+                    "level": 0,
+                },
+                {
+                    "fieldname": "bulk_add_limit",
+                    "fieldvalue": "Maximum of 25 local authorities allowed as a list in one emergency alert",
+                    "level": 0,
+                },
+                {
+                    "fieldname": "bulk_add_not_found_summary",
+                    "fieldvalue": "Local authority not found",
+                    "level": 0,
+                },
+                {
+                    "fieldname": "bulk_add_not_found_area",
+                    "fieldvalue": "Local authority '{area}' not found",
+                    "level": 0,
+                },
+                {
+                    "fieldname": "name",
+                    "fieldvalue": "County or unitary authority",
+                    "level": 0,
+                },
+                {
+                    "fieldname": "name",
+                    "fieldvalue": "District",
+                    "level": 1,
+                },
+                {
+                    "fieldname": "name",
+                    "fieldvalue": "Ward",
+                    "level": 2,
+                },
+            ],
+        },
+        "postcodes": {
+            "display_name": "Postcode areas",
+            "name_singular": "postcode",
+            "sub_geography_types": [],
+            "display_order": 3,
+            "labels": [
+                {
+                    "fieldname": "example_text",
+                    "fieldvalue": "Choose a postcode to create a broadcast area from.",
+                    "level": 0,
+                }
+            ],
+        },
+        "reppir_sites": {
+            "display_name": "REPPIR DEPZ sites",
+            "name_singular": "REPPIR DEPZ site",
+            "parent_geography_type_route": "local_authorities",
+            "sub_geography_types": [],
+            "display_order": 8,
+        },
+        "flood_warning_areas": {
+            "display_name": "Flood Warning Target Areas (TA code)",
+            "name_singular": "Flood Warning Target Area",
+            "sub_geography_types": [],
+            "display_order": 5,
+            "labels": [
+                {
+                    "fieldname": "bulk_add_page_title",
+                    "fieldvalue": "Enter Flood Warning Target Areas (TA) as a list",
+                    "level": 0,
+                },
+                {
+                    "fieldname": "bulk_add_button_text",
+                    "fieldvalue": "Add areas",
+                    "level": 0,
+                },
+                {
+                    "fieldname": "bulk_add_hint_1",
+                    "fieldvalue": "Emergency alerts can be sent to up to 25 target areas.",
+                    "level": 0,
+                },
+                {
+                    "fieldname": "bulk_add_hint_2",
+                    "fieldvalue": "Separate each TA code with a comma or write them on separate lines.",
+                    "level": 0,
+                },
+                {
+                    "fieldname": "bulk_add_duplicate_summary",
+                    "fieldvalue": "All Flood Warning TA codes must be unique",
+                    "level": 0,
+                },
+                {
+                    "fieldname": "bulk_add_duplicate_area",
+                    "fieldvalue": "Flood Warning TA code '{area}' currently appears in the list more than once",
+                    "level": 0,
+                },
+                {
+                    "fieldname": "bulk_add_missing_summary",
+                    "fieldvalue": "Enter at least 1 Flood Warning TA code",
+                    "level": 0,
+                },
+                {
+                    "fieldname": "bulk_add_required_field",
+                    "fieldvalue": "This field is required",
+                    "level": 0,
+                },
+                {
+                    "fieldname": "bulk_add_limit",
+                    "fieldvalue": "Maximum of 25 TA codes in an emergency alert",
+                    "level": 0,
+                },
+                {
+                    "fieldname": "bulk_add_not_found_summary",
+                    "fieldvalue": "Flood Warning TA code not found",
+                    "level": 0,
+                },
+                {
+                    "fieldname": "bulk_add_not_found_area",
+                    "fieldvalue": "Flood Warning TA code '{area}' not found",
+                    "level": 0,
+                },
+                {
+                    "fieldname": "example_text",
+                    "fieldvalue": "Use TA codes to create an alert area.",
+                    "level": 0,
+                },
+            ],
+        },
+        "police_force_areas": {
+            "display_name": "Police forces in England and Wales",
+            "name_singular": "police force in England and Wales",
+            "sub_geography_types": [],
+            "display_order": 6,
+        },
+        "test": {
+            "display_name": "Test areas",
+            "name_singular": "test area",
+            "sub_geography_types": [],
+            "display_order": 9,
+        },
+    }
+
+    for area, area_config in AREAS.items():
+        try:
+            parent_areas = {}
+            source_area = area_config.get("source_area", area)
+
+            print(f"Adding {area} geography type")
+            geography_type = AreasDAO.add_geography_type_if_not_already_stored(
+                area_config["display_name"],
+                area,
+                area_config["name_singular"],
+                area_config["display_order"],
+            )
+
+            # Create or update geography type labels.
+            # This runs even if the geography version already exists.
+            for label in area_config.get("labels", []):
+                AreasDAO.create_geography_type_label(
+                    geography_type_id=geography_type.id,
+                    fieldname=label["fieldname"],
+                    fieldvalue=label["fieldvalue"],
+                    level=label["level"],
+                )
+
+            print(f"Adding {area} geography version ({VERSION})")
+            geography_version = AreasDAO.add_geography_version(
+                geography_type.id,
+                VERSION,
+                f"s3://{AREAS_SOURCE_BUCKET}/{VERSION}/{source_area}.csv",
+            )
+
+            # add_geography_version() returns None if the version already exists.
+            # Skip polygon insertion so we don't import the same geography twice.
+            if geography_version is None:
+                print(f"{area} geography version ({VERSION}) already exists, " "skipping polygon import")
+            else:
+                print(f"Adding {area} geography polygons")
+                data = get_source_data(
+                    f"{VERSION}/{source_area}.csv",
+                    AREAS_SOURCE_BUCKET,
+                    s3,
+                )
+
+                # Areas are selectable by default when they have no subareas.
+                if area_config.get("all_levels_selectable") or not area_config["sub_geography_types"]:
+                    is_selectable = True
+                else:
+                    is_selectable = False
+
+                parent_areas = split_into_chunks_and_insert_into_db(
+                    area,
+                    geography_version.id,
+                    data,
+                    parent_areas,
+                    sub_area=False,
+                    is_selectable=is_selectable,
+                    area_type=source_area,
+                )
+
+                if area_config["sub_geography_types"]:
+                    for sub_area in area_config["sub_geography_types"]:
+                        is_selectable = False
+
+                        # If the subarea is the final level (leaf node),
+                        # it is selectable.
+                        if (
+                            area_config.get("all_levels_selectable")
+                            or area_config["sub_geography_types"][-1] == sub_area
+                        ):
+                            is_selectable = True
+
+                        data = get_source_data(
+                            f"{VERSION}/{sub_area}.csv",
+                            AREAS_SOURCE_BUCKET,
+                            s3,
+                        )
+
+                        parent_areas = split_into_chunks_and_insert_into_db(
+                            area,
+                            geography_version.id,
+                            data,
+                            parent_areas,
+                            sub_area=True,
+                            is_selectable=is_selectable,
+                            area_type=sub_area,
+                        )
+
+            # Commit labels even when the geography version already exists.
+            db.session.commit()
+
+        except Exception as e:
+            db.session.rollback()
+            raise click.ClickException(f"Unable to add {area} areas data: {e}") from e
+
+    try:
+        AreasDAO.deactivate_geography_versions_for_routes(
+            (
+                "counties_and_unitary_authorities",
+                "local_authority_districts",
+            )
+        )
+        db.session.commit()
+
+    except Exception as e:
+        db.session.rollback()
+        raise click.ClickException(f"Unable to deactivate legacy local authority areas: {e}") from e
