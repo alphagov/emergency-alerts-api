@@ -428,6 +428,7 @@ def test_get_geography_types_returns_expected_geography_types(admin_request, not
         notify_db_session,
         route="local_authorities",
         name="Local Authorities",
+        display_order=2,
     )
     local_authorities_version = create_geography_version(
         notify_db_session,
@@ -442,6 +443,8 @@ def test_get_geography_types_returns_expected_geography_types(admin_request, not
         "name_singular": test_type.name_singular,
         "route": test_type.route,
         "version_id": str(test_version.id),
+        "display_order": test_type.display_order,
+        "labels": [],
     } in resp["data"]
     assert {
         "id": str(local_authorities_type.id),
@@ -449,16 +452,37 @@ def test_get_geography_types_returns_expected_geography_types(admin_request, not
         "name_singular": local_authorities_type.name_singular,
         "route": "local_authorities",
         "version_id": str(local_authorities_version.id),
+        "display_order": local_authorities_type.display_order,
+        "labels": [],
     } in resp["data"]
 
 
-def test_get_geography_type_examples_returns_expected_example_content(admin_request, notify_db_session):
+def test_get_geography_type_examples_returns_expected_distinct_content(admin_request, notify_db_session):
     test_area = create_area_with_type_and_version(notify_db_session)
     create_area(notify_db_session, geography_version_id=test_area.geography_version_id)
     create_area(notify_db_session, geography_version_id=test_area.geography_version_id)
     create_area(notify_db_session, geography_version_id=test_area.geography_version_id)
     resp = admin_request.get("areas.get_geography_type_examples", type_route="test_route")
-    assert resp["data"] == "Test Area, Test Area, Test Area and Test Area"
+    assert resp["data"] == "Test Area"
+
+
+def test_get_geography_type_examples_returns_expected_example_content(admin_request, notify_db_session):
+    test_area = create_area_with_type_and_version(notify_db_session)
+    create_area(notify_db_session, geography_version_id=test_area.geography_version_id, name="Test Area 1")
+    create_area(notify_db_session, geography_version_id=test_area.geography_version_id, name="Test Area 2")
+    create_area(notify_db_session, geography_version_id=test_area.geography_version_id, name="Test Area 3")
+    resp = admin_request.get("areas.get_geography_type_examples", type_route="test_route")
+    assert resp["data"] == "Test Area, Test Area 1, Test Area 2 and Test Area 3"
+
+
+def test_get_geography_type_examples_returns_expected_example_content_with_count(admin_request, notify_db_session):
+    test_area = create_area_with_type_and_version(notify_db_session)
+    create_area(notify_db_session, geography_version_id=test_area.geography_version_id, name="Test Area 1")
+    create_area(notify_db_session, geography_version_id=test_area.geography_version_id, name="Test Area 2")
+    create_area(notify_db_session, geography_version_id=test_area.geography_version_id, name="Test Area 3")
+    create_area(notify_db_session, geography_version_id=test_area.geography_version_id, name="Test Area 4")
+    resp = admin_request.get("areas.get_geography_type_examples", type_route="test_route")
+    assert resp["data"] == "Test Area, Test Area 1, Test Area 2 and 2 more..."
 
 
 def test_get_geography_type_examples_returns_empty_response_if_no_geography_types(admin_request, notify_db_session):

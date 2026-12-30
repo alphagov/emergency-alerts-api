@@ -538,8 +538,12 @@ def create_publish_task(
     return publish_task
 
 
-def create_geography_type(notify_db_session, name="Test Areas", route="test_route", name_singular="Test area"):
-    test_geography_type = GeographyType(name=name, route=route, name_singular=name_singular)
+def create_geography_type(
+    notify_db_session, name="Test Areas", route="test_route", name_singular="Test area", display_order=1
+):
+    test_geography_type = GeographyType(
+        name=name, route=route, name_singular=name_singular, display_order=display_order
+    )
     notify_db_session.add(test_geography_type)
     notify_db_session.commit()
     return test_geography_type
