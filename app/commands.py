@@ -381,6 +381,7 @@ def add_areas():
     s3 = boto3.client("s3")
     VERSION = "1.0.0"
     AREAS_SOURCE_BUCKET = os.environ.get("AREAS_SOURCE_BUCKET_NAME")
+
     if not AREAS_SOURCE_BUCKET:
         raise click.ClickException("AREAS_SOURCE_BUCKET_NAME is not set")
 
@@ -389,11 +390,13 @@ def add_areas():
             "display_name": "Countries",
             "name_singular": "country",
             "sub_geography_types": [],
+            "display_order": 1,
         },
         "fire_region_parent_areas": {
             "display_name": "Fire Regions",
             "name_singular": "fire region",
             "sub_geography_types": ["fire_regions"],
+            "display_order": 7,
         },
         "local_authorities": {
             "display_name": "Local Authorities",
@@ -401,55 +404,115 @@ def add_areas():
             "source_area": "counties_and_unitary_authorities",
             "sub_geography_types": ["local_authority_districts", "wards"],
             "all_levels_selectable": True,
+            "display_order": 2,
+            "labels": [
+                {
+                    "fieldname": "name",
+                    "fieldvalue": "County or unitary authority",
+                    "level": 0,
+                },
+                {
+                    "fieldname": "name",
+                    "fieldvalue": "District",
+                    "level": 1,
+                },
+                {
+                    "fieldname": "name",
+                    "fieldvalue": "Ward",
+                    "level": 2,
+                },
+            ],
         },
         "postcodes": {
             "display_name": "Postcode areas",
             "name_singular": "postcode",
             "sub_geography_types": [],
+            "display_order": 3,
+            "labels": [
+                {
+                    "fieldname": "example_text",
+                    "fieldvalue": "Choose a postcode to create a broadcast area from.",
+                    "level": 0,
+                }
+            ],
         },
         "reppir_sites": {
             "display_name": "REPPIR DEPZ sites",
             "name_singular": "REPPIR DEPZ site",
             "parent_geography_type_route": "local_authorities",
             "sub_geography_types": [],
+            "display_order": 8,
         },
         "flood_warning_areas": {
             "display_name": "Flood Warning Target Areas (TA code)",
             "name_singular": "Flood Warning Target Area",
             "sub_geography_types": [],
+            "display_order": 5,
+            "labels": [
+                {
+                    "fieldname": "example_text",
+                    "fieldvalue": "Use TA codes to create an alert area.",
+                    "level": 0,
+                }
+            ],
         },
         "police_force_areas": {
             "display_name": "Police forces in England and Wales",
             "name_singular": "police force in England and Wales",
             "sub_geography_types": [],
+            "display_order": 6,
         },
-        "test": {"display_name": "Test areas", "name_singular": "test area", "sub_geography_types": []},
+        "test": {
+            "display_name": "Test areas",
+            "name_singular": "test area",
+            "sub_geography_types": [],
+            "display_order": 9,
+        },
     }
-    for area in AREAS:
+
+    for area, area_config in AREAS.items():
         try:
             parent_areas = {}
-            source_area = AREAS[area].get("source_area", area)
+            source_area = area_config.get("source_area", area)
 
             print(f"Adding {area} geography type")
             geography_type = AreasDAO.add_geography_type_if_not_already_stored(
-                AREAS[area]["display_name"], area, AREAS[area]["name_singular"]
+                area_config["display_name"],
+                area,
+                area_config["name_singular"],
             )
+
+            # Create or update geography type labels.
+            # This runs even if the geography version already exists.
+            for label in area_config.get("labels", []):
+                AreasDAO.create_geography_type_label(
+                    geography_type_id=geography_type.id,
+                    fieldname=label["fieldname"],
+                    fieldvalue=label["fieldvalue"],
+                    level=label["level"],
+                )
 
             print(f"Adding {area} geography version ({VERSION})")
             geography_version = AreasDAO.add_geography_version(
-                geography_type.id, VERSION, f"s3://{AREAS_SOURCE_BUCKET}/{VERSION}/{source_area}.csv"
+                geography_type.id,
+                VERSION,
+                f"s3://{AREAS_SOURCE_BUCKET}/{VERSION}/{source_area}.csv",
             )
 
-            # AreasDAO.add_geography_version() returns None if the version already exists.
-            # Skip polygon insert so we don't import the same geography twice.
+            # add_geography_version() returns None if the version already exists.
+            # Skip polygon insertion so we don't import the same geography twice.
             if geography_version is None:
-                print(f"{area} geography version ({VERSION}) already exists, skipping polygon import")
+                print(f"{area} geography version ({VERSION}) already exists, " "skipping polygon import")
             else:
                 print(f"Adding {area} geography polygons")
-                data = get_source_data(f"{VERSION}/{source_area}.csv", AREAS_SOURCE_BUCKET, s3)
+                data = get_source_data(
+                    f"{VERSION}/{source_area}.csv",
+                    AREAS_SOURCE_BUCKET,
+                    s3,
+                )
 
                 # Areas are selectable by default when they have no subareas.
-                if AREAS[area].get("all_levels_selectable") or not AREAS[area]["sub_geography_types"]:
+                if area_config.get("all_levels_selectable") or not area_config["sub_geography_types"]:
                     is_selectable = True
                 else:
                     is_selectable = False
@@ -464,17 +527,24 @@ def add_areas():
                     area_type=source_area,
                 )
 
-                if AREAS[area]["sub_geography_types"]:
-                    for source_area in AREAS[area]["sub_geography_types"]:
+                if area_config["sub_geography_types"]:
+                    for sub_area in area_config["sub_geography_types"]:
                         is_selectable = False
-                        # if sub area is final subarea AKA leaf nodes -> set is_selectable to True
+
+                        # If the subarea is the final level (leaf node),
+                        # it is selectable.
                         if (
-                            AREAS[area].get("all_levels_selectable")
-                            or AREAS[area]["sub_geography_types"][-1] == source_area
+                            area_config.get("all_levels_selectable")
+                            or area_config["sub_geography_types"][-1] == sub_area
                         ):
                             is_selectable = True
 
-                        data = get_source_data(f"{VERSION}/{source_area}.csv", AREAS_SOURCE_BUCKET, s3)
+                        data = get_source_data(
+                            f"{VERSION}/{sub_area}.csv",
+                            AREAS_SOURCE_BUCKET,
+                            s3,
+                        )
+
                         parent_areas = split_into_chunks_and_insert_into_db(
                             area,
                             geography_version.id,
@@ -482,18 +552,25 @@ def add_areas():
                             parent_areas,
                             sub_area=True,
                             is_selectable=is_selectable,
-                            area_type=source_area,
+                            area_type=sub_area,
                         )
-                db.session.commit()
+
+            # Commit labels even when the geography version already exists.
+            db.session.commit()
+
         except Exception as e:
             db.session.rollback()
             raise click.ClickException(f"Unable to add {area} areas data: {e}") from e
 
     try:
         AreasDAO.deactivate_geography_versions_for_routes(
-            ("counties_and_unitary_authorities", "local_authority_districts")
+            (
+                "counties_and_unitary_authorities",
+                "local_authority_districts",
+            )
         )
         db.session.commit()
+
     except Exception as e:
         db.session.rollback()
         raise click.ClickException(f"Unable to deactivate legacy local authority areas: {e}") from e
