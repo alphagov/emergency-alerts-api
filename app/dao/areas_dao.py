@@ -3,10 +3,15 @@ import uuid
 import pandas as pd
 from geoalchemy2 import WKTElement
 from sqlalchemy import Integer, bindparam, func, insert, text
-from sqlalchemy.orm import aliased
+from sqlalchemy.orm import aliased, selectinload
 
 from app import db
-from app.models import GeographyPolygons, GeographyType, GeographyVersion
+from app.models import (
+    GeographyPolygons,
+    GeographyType,
+    GeographyTypeLabel,
+    GeographyVersion,
+)
 
 
 class AreasDAO:
@@ -148,19 +153,25 @@ class AreasDAO:
     @staticmethod
     def get_geography_types():
         """
-        Returns the active geography types and their latest versions
+        Returns the active geography types and their latest versions,
+        including their labels.
         """
-
         return (
-            db.session.query(GeographyVersion.id.label("version_id"), GeographyType)
+            db.session.query(
+                GeographyVersion.id.label("version_id"),
+                GeographyType,
+            )
             .join(
                 GeographyType,
                 GeographyVersion.geography_type_id == GeographyType.id,
             )
+            .options(selectinload(GeographyType.labels))
             .filter(GeographyVersion.state == "active")
             .distinct(GeographyVersion.geography_type_id)
             .order_by(
-                GeographyVersion.geography_type_id, *AreasDAO.geography_version_ordering(), GeographyVersion.id.desc()
+                GeographyVersion.geography_type_id,
+                *AreasDAO.geography_version_ordering(),
+                GeographyVersion.id.desc(),
             )
             .all()
         )
@@ -227,8 +238,16 @@ class AreasDAO:
         )
 
         count = area_query.count()
-        examples = [area.name for area in area_query.order_by(GeographyPolygons.name).limit(4).all()]
-
+        examples = [
+            name
+            for (name,) in (
+                area_query.with_entities(GeographyPolygons.name)
+                .distinct()
+                .order_by(GeographyPolygons.name)
+                .limit(4)
+                .all()
+            )
+        ]
         return {
             "count": count,
             "examples": examples,
@@ -540,3 +559,59 @@ class AreasDAO:
         if name.endswith(", County of"):
             return f"County of {name[:-11]}"
         return name
+
+    @staticmethod
+    def create_geography_type_label(
+        geography_type_id,
+        fieldname,
+        fieldvalue,
+        level,
+    ):
+        label = GeographyTypeLabel.query.filter_by(
+            geography_type_id=geography_type_id,
+            fieldname=fieldname,
+            level=level,
+        ).first()
+
+        if label:
+            label.fieldvalue = fieldvalue
+        else:
+            label = GeographyTypeLabel(
+                geography_type_id=geography_type_id,
+                fieldname=fieldname,
+                fieldvalue=fieldvalue,
+                level=level,
+            )
+            db.session.add(label)
+
+        return label
+
+    @staticmethod
+    def get_geography_type_labels(geography_type_id):
+        return (
+            GeographyTypeLabel.query.filter_by(geography_type_id=geography_type_id)
+            .order_by(
+                GeographyTypeLabel.level,
+                GeographyTypeLabel.fieldname,
+            )
+            .all()
+        )
+
+    @staticmethod
+    def get_geography_type_labels_filtered(
+        geography_type_id,
+        level=None,
+        fieldname=None,
+    ):
+        query = GeographyTypeLabel.query.filter_by(geography_type_id=geography_type_id)
+
+        if level is not None:
+            query = query.filter_by(level=level)
+
+        if fieldname is not None:
+            query = query.filter_by(fieldname=fieldname)
+
+        return query.order_by(
+            GeographyTypeLabel.level,
+            GeographyTypeLabel.fieldname,
+        ).all()

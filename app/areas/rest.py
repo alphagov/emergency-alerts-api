@@ -186,6 +186,8 @@ def get_geography_types():
                 "name_singular": geography_type.name_singular,
                 "route": geography_type.route,
                 "version_id": version_id,
+                "display_order": geography_type.display_order,
+                "labels": [label.serialize() for label in geography_type.labels],
             }
         )
     # Adds coordinates type for display on libraries page in Admin application
@@ -197,6 +199,14 @@ def get_geography_types():
             "examples": [],
             "route": "coordinates",
             "areas": [],
+            "display_order": 4,
+            "labels": [
+                {
+                    "fieldname": "example_text",
+                    "fieldvalue": "Use coordinates to create an alert area.",
+                    "level": 0,
+                }
+            ],
         }
     )
     return jsonify({"data": geography_types})

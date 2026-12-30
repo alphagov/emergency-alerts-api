@@ -1547,8 +1547,13 @@ class GeographyType(db.Model):
     route = db.Column(db.String, nullable=True, unique=True)
     # How a single area from this library is referred to in Admin application
     name_singular = db.Column(db.String, nullable=True, unique=True)
-
+    display_order = db.Column(db.Integer, nullable=True)
     versions = db.relationship("GeographyVersion", back_populates="geography_type")
+
+    labels = db.relationship(
+        "GeographyTypeLabel",
+        lazy="selectin",
+    )
 
     def serialize(self):
         return {"id": self.id, "name": self.name, "route": self.route, "name_singular": self.name_singular}
@@ -1608,4 +1613,42 @@ class GeographyPolygons(db.Model):
             "geography_version_id": self.geography_version_id,
             "parent_geography_id": self.parent_geography_id,
             "is_selectable": self.is_selectable,
+        }
+
+
+class GeographyTypeLabel(db.Model):
+    __tablename__ = "geography_type_label"
+
+    id = db.Column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+    )
+
+    geography_type_id = db.Column(
+        UUID(as_uuid=True),
+        db.ForeignKey("geography_type.id"),
+        nullable=False,
+    )
+
+    fieldname = db.Column(db.Text, nullable=False)
+    fieldvalue = db.Column(db.Text, nullable=False)
+    level = db.Column(db.Integer, nullable=False)
+
+    __table_args__ = (
+        db.UniqueConstraint(
+            "geography_type_id",
+            "fieldname",
+            "level",
+            name="uq_geography_type_label_type_fieldname_level",
+        ),
+    )
+
+    def serialize(self):
+        return {
+            "id": str(self.id),
+            "geography_type_id": str(self.geography_type_id),
+            "fieldname": self.fieldname,
+            "fieldvalue": self.fieldvalue,
+            "level": self.level,
         }
